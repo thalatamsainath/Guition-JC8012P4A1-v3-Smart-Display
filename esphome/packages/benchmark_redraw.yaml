@@ -1,0 +1,46 @@
+# Optional diagnostic benchmark package (excluded from production builds by default).
+# To run live redraw timings, uncomment `benchmark: !include packages/benchmark_redraw.yaml`
+# under `packages:` in esphome/guition-hub.yaml.
+
+esphome:
+  includes:
+    - lvgl_bench.h
+
+button:
+  - platform: template
+    name: "Benchmark Redraw"
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          lv_tileview_set_tile(id(main_tileview), id(tile_home), LV_ANIM_OFF);
+          lv_refr_now(nullptr);
+          id(redraw_time).publish_state(lvgl_bench::benchmark_redraw(id(lvgl_main), 5));
+
+  # Full-redraw cost per page and the frame rate of animated page slides (details in the log).
+  - platform: template
+    name: "Benchmark Pages"
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          const lvgl_bench::Page pages[] = {
+            {id(tile_today), "Today"}, {id(tile_home), "Home"}, {id(tile_homelab), "Homelab"},
+            {id(tile_music), "Music"}, {id(tile_transit), "Transit"}, {id(tile_cameras), "Cameras"},
+          };
+          id(page_bench).publish_state(lvgl_bench::benchmark_pages(id(lvgl_main), id(main_tileview), pages));
+
+  # DESTRUCTIVE: strips borders, corners, text, ... and times the Home redraw after each step. Restart afterwards.
+  - platform: template
+    name: "Benchmark Style Costs"
+    entity_category: diagnostic
+    on_press:
+      - lambda: 'id(page_bench).publish_state(lvgl_bench::benchmark_style_costs(id(lvgl_main), id(main_tileview), id(tile_home)));'
+
+text_sensor:
+  - platform: template
+    id: page_bench
+    name: "Page Benchmark"
+    entity_category: diagnostic
+  - platform: template
+    id: redraw_time
+    name: "Full Redraw Time"
+    entity_category: diagnostic
