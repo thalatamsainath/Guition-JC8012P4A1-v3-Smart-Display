@@ -1,0 +1,369 @@
+# Cameras: portrait live view (MJPEG from the companion, decoded on Core 0) with a side panel for status,
+# Live/Pause, a crisp snapshot, and a camera switcher. Logic in camera_live.yaml.
+id: tile_cameras
+row: 0
+column: 5
+bg_opa: TRANSP
+pad_top: 90
+pad_left: 28
+pad_right: 28
+pad_bottom: 28
+widgets:
+  # ---------- Live view ----------
+  # No clip_corner on the video: masking rounded corners would be redone on every frame.
+  - obj:
+      styles: style_material_card
+      x: 0
+      y: 0
+      width: 520
+      height: 682
+      radius: 40
+      pad_all: 0
+      scrollable: false
+      widgets:
+        - obj:
+            align: TOP_MID
+            y: 22
+            width: 480
+            height: 640
+            radius: 0
+            bg_color: ${ui_inset}
+            bg_opa: COVER
+            border_width: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label:
+                  text: "\uE04B"
+                  text_font: font_icons_lg
+                  text_color: ${ui_muted}
+                  align: CENTER
+              - image:
+                  id: scrypted_cam_widget
+                  src: image_blank
+                  align: CENTER
+                  width: 480
+                  height: 640
+              # LIVE / PAUSED / CONNECTING badge
+              - obj:
+                  align: TOP_LEFT
+                  x: 16
+                  y: 16
+                  width: SIZE_CONTENT
+                  height: 40
+                  radius: 20
+                  bg_color: ${ui_card}
+                  bg_opa: COVER
+                  border_width: 0
+                  pad_left: 14
+                  pad_right: 16
+                  clickable: false
+                  scrollable: false
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 8
+                  widgets:
+                    - obj:
+                        id: cam_badge_dot
+                        width: 12
+                        height: 12
+                        radius: 6
+                        bg_color: ${ui_muted}
+                        bg_opa: COVER
+                        border_width: 0
+                        clickable: false
+                    - label:
+                        id: cam_badge_l
+                        text: "Connecting"
+                        text_font: font_caption
+              # Time of the frame on screen
+              - obj:
+                  id: cam_time_pill
+                  align: BOTTOM_LEFT
+                  x: 16
+                  y: -16
+                  width: SIZE_CONTENT
+                  height: 36
+                  radius: 18
+                  bg_color: ${ui_card}
+                  bg_opa: COVER
+                  border_width: 0
+                  pad_left: 14
+                  pad_right: 14
+                  hidden: true
+                  clickable: false
+                  scrollable: false
+                  widgets:
+                    - label:
+                        id: cam_time_lbl
+                        text: ""
+                        text_font: font_caption
+                        align: CENTER
+
+  # ---------- Side panel ----------
+  - obj:
+      styles: style_material_card
+      x: 544
+      y: 0
+      width: 680
+      height: 682
+      radius: 40
+      pad_all: 36
+      scrollable: false
+      layout:
+        type: FLEX
+        flex_flow: COLUMN
+        flex_align_main: SPACE_BETWEEN
+      widgets:
+        # Header
+        - obj:
+            width: 100%
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            scrollable: false
+            layout:
+              type: FLEX
+              flex_flow: ROW
+              flex_align_cross: CENTER
+              flex_align_track: CENTER
+              pad_column: 16
+            widgets:
+              - obj:
+                  width: 56
+                  height: 56
+                  radius: 28
+                  bg_color: ${ui_peach_soft}
+                  bg_opa: COVER
+                  clickable: false
+                  scrollable: false
+                  widgets:
+                    - label:
+                        text: "\uE04B"
+                        text_font: font_material_icons
+                        align: CENTER
+              - obj:
+                  width: SIZE_CONTENT
+                  height: SIZE_CONTENT
+                  bg_opa: TRANSP
+                  clickable: false
+                  scrollable: false
+                  layout:
+                    type: FLEX
+                    flex_flow: COLUMN
+                    pad_row: 0
+                  widgets:
+                    - label:
+                        text: "Camera"
+                        text_font: font_caption
+                        text_color: ${ui_muted}
+                    - label:
+                        id: cam_title_lbl
+                        text: "Front door"
+                        text_font: font_lg
+                        long_mode: DOT
+                        width: 480
+
+        # Status tiles: door, stream, last frame
+        - obj:
+            width: 100%
+            height: 112
+            bg_opa: TRANSP
+            scrollable: false
+            layout:
+              type: GRID
+              grid_columns: [FR(1), FR(1), FR(1)]
+              grid_rows: [FR(1)]
+              pad_column: 14
+            widgets:
+              - obj:
+                  styles: style_material_inset
+                  grid_cell_column_pos: 0
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  radius: 28
+                  pad_all: 18
+                  scrollable: false
+                  widgets:
+                    - label: { text: "Door", text_font: font_caption, text_color: "${ui_muted}" }
+                    - label: { text: "\uEFFD", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
+                    - label:
+                        id: cam_door_val
+                        text: "--"
+                        text_font: font_md
+                        long_mode: DOT
+                        width: 100%
+                        align: BOTTOM_LEFT
+              - obj:
+                  styles: style_material_inset
+                  grid_cell_column_pos: 1
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  radius: 28
+                  pad_all: 18
+                  scrollable: false
+                  widgets:
+                    - label: { text: "Stream", text_font: font_caption, text_color: "${ui_muted}" }
+                    - label: { text: "\uE04B", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
+                    - label:
+                        id: cam_stream_val
+                        text: "--"
+                        text_font: font_md
+                        long_mode: DOT
+                        width: 100%
+                        align: BOTTOM_LEFT
+              - obj:
+                  styles: style_material_inset
+                  grid_cell_column_pos: 2
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  radius: 28
+                  pad_all: 18
+                  scrollable: false
+                  widgets:
+                    - label: { text: "Last frame", text_font: font_caption, text_color: "${ui_muted}" }
+                    - label: { text: "\uE8B5", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
+                    - label:
+                        id: cam_updated_lbl
+                        text: "--:--:--"
+                        text_font: font_md
+                        long_mode: DOT
+                        width: 100%
+                        align: BOTTOM_LEFT
+
+        # Controls: pause / go live, crisp snapshot
+        - obj:
+            width: 100%
+            height: 76
+            bg_opa: TRANSP
+            scrollable: false
+            layout:
+              type: GRID
+              grid_columns: [FR(1), FR(1)]
+              grid_rows: [FR(1)]
+              pad_column: 14
+            widgets:
+              - button:
+                  styles: style_prominent_btn
+                  grid_cell_column_pos: 0
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  pressed:
+                    bg_color: ${ui_peach_pressed}
+                  on_click:
+                    - script.execute: cam_toggle_live
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW
+                    flex_align_main: CENTER
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 10
+                  widgets:
+                    - label: { id: cam_live_icon, text: "\uE034", text_font: font_material_icons }
+                    - label: { id: cam_live_l, text: "Pause", text_font: font_md }
+              - button:
+                  styles: style_secondary_btn
+                  grid_cell_column_pos: 1
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: cam_snapshot
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW
+                    flex_align_main: CENTER
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 10
+                  widgets:
+                    - label: { text: "\uE412", text_font: font_material_icons }
+                    - label: { text: "Snapshot", text_font: font_md }
+
+        # Camera switcher (filled from the companion's /api/cameras)
+        - obj:
+            width: 100%
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            scrollable: false
+            layout:
+              type: FLEX
+              flex_flow: COLUMN
+              pad_row: 10
+            widgets:
+              - label: { text: "Cameras", text_font: font_caption, text_color: "${ui_muted}" }
+              - obj:
+                  width: 100%
+                  height: 52
+                  bg_opa: TRANSP
+                  scrollable: false
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 10
+                  widgets:
+                    - button:
+                        id: cam_pill_0
+                        height: 52
+                        radius: 26
+                        bg_color: ${ui_inset}
+                        pad_left: 22
+                        pad_right: 22
+                        checked:
+                          styles: style_tab_active
+                        hidden: true
+                        on_click:
+                          - script.execute: { id: cam_select, index: 0 }
+                        widgets:
+                          - label: { id: cam_pill_0_l, text: "", text_font: font_sm, long_mode: DOT, max_width: 200, align: CENTER }
+                    - button:
+                        id: cam_pill_1
+                        height: 52
+                        radius: 26
+                        bg_color: ${ui_inset}
+                        pad_left: 22
+                        pad_right: 22
+                        checked:
+                          styles: style_tab_active
+                        hidden: true
+                        on_click:
+                          - script.execute: { id: cam_select, index: 1 }
+                        widgets:
+                          - label: { id: cam_pill_1_l, text: "", text_font: font_sm, long_mode: DOT, max_width: 200, align: CENTER }
+                    - button:
+                        id: cam_pill_2
+                        height: 52
+                        radius: 26
+                        bg_color: ${ui_inset}
+                        pad_left: 22
+                        pad_right: 22
+                        checked:
+                          styles: style_tab_active
+                        hidden: true
+                        on_click:
+                          - script.execute: { id: cam_select, index: 2 }
+                        widgets:
+                          - label: { id: cam_pill_2_l, text: "", text_font: font_sm, long_mode: DOT, max_width: 200, align: CENTER }
+                    - button:
+                        id: cam_pill_3
+                        height: 52
+                        radius: 26
+                        bg_color: ${ui_inset}
+                        pad_left: 22
+                        pad_right: 22
+                        checked:
+                          styles: style_tab_active
+                        hidden: true
+                        on_click:
+                          - script.execute: { id: cam_select, index: 3 }
+                        widgets:
+                          - label: { id: cam_pill_3_l, text: "", text_font: font_sm, long_mode: DOT, max_width: 200, align: CENTER }

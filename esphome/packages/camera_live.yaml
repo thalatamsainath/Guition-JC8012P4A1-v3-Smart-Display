@@ -1,0 +1,163 @@
+# Cameras page logic (widgets in page_5_scrypted.yaml): live MJPEG view via async_image's stream task, Live/Pause,
+# a crisp snapshot, and a camera switcher. The stream only runs while the Cameras page shows.
+
+globals:
+  - id: cam_names
+    type: std::array<std::string, 4>
+  - id: cam_titles
+    type: std::array<std::string, 4>
+  - id: cam_count
+    type: int
+    initial_value: '0'
+  - id: cam_index
+    type: int
+    initial_value: '0'
+  - id: cam_live
+    type: bool
+    initial_value: 'true'
+  - id: cam_list_loaded
+    type: bool
+    initial_value: 'false'
+  - id: cam_frames_prev
+    type: uint32_t
+    initial_value: '0'
+
+text_sensor:
+  # Live view health for Home Assistant: frames decoded per second while a stream runs.
+  - platform: template
+    id: cam_stream_sensor
+    name: "Camera Stream"
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      static uint32_t prev_frames = 0, prev_ms = 0;
+      const auto s = async_image::stream_stats();
+      const uint32_t now = millis();
+      const float fps = (s.frames >= prev_frames && now > prev_ms) ? (s.frames - prev_frames) * 1000.0f / (now - prev_ms) : 0;
+      prev_frames = s.frames;
+      prev_ms = now;
+      if (!s.active) return std::string("Off");
+      if (!s.connected) return std::string("Connecting");
+      return str_sprintf("Live · %.1f fps · %s %.1f ms · %u frames", fps, s.hw_decode ? "HW" : "SW",
+                         s.last_dec_us / 1000.0f, (unsigned) s.frames);
+
+interval:
+  # Badge and stream status once a second while the live view can be seen.
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_cameras);'
+          then:
+            - script.execute: cam_status
+
+script:
+  - id: cam_load_list
+    then:
+      - lambda: 'async_http::fetch(async_http::Slot::CAM_LIST, "${companion_url}/api/cameras", 2048);'
+
+  - id: cam_apply_list
+    parameters:
+      status: int
+      body: std::string
+    then:
+      - lambda: |-
+          if (status != 200) return;
+          JsonDocument doc = json::parse_json(reinterpret_cast<const uint8_t *>(body.data()), body.size());
+          int n = 0;
+          for (JsonObject c : doc.as<JsonArray>()) {
+            if (n >= 4) break;
+            id(cam_names)[n] = c["name"] | "";
+            id(cam_titles)[n] = c["title"] | "";
+            n++;
+          }
+          if (n > 0) {
+            id(cam_count) = n;
+            if (id(cam_index) >= n) id(cam_index) = 0;
+            id(cam_list_loaded) = true;
+          }
+      - script.execute: cam_render
+
+  - id: cam_render
+    then:
+      - lambda: |-
+          if (id(cam_count) == 0) {  // list not loaded yet: the doorbell
+            id(cam_names)[0] = "front_door";
+            id(cam_titles)[0] = "Front door";
+            id(cam_count) = 1;
+          }
+          lv_label_set_text(id(cam_title_lbl), id(cam_titles)[id(cam_index)].c_str());
+          lv_obj_t *pills[] = {id(cam_pill_0), id(cam_pill_1), id(cam_pill_2), id(cam_pill_3)};
+          lv_obj_t *labels[] = {id(cam_pill_0_l), id(cam_pill_1_l), id(cam_pill_2_l), id(cam_pill_3_l)};
+          for (int i = 0; i < 4; i++) {
+            if (i < id(cam_count)) {
+              lv_label_set_text(labels[i], id(cam_titles)[i].c_str());
+              lv_obj_set_hidden(pills[i], false);
+            } else {
+              lv_obj_set_hidden(pills[i], true);
+            }
+            if (i == id(cam_index)) lv_obj_add_state(pills[i], LV_STATE_CHECKED);
+            else lv_obj_remove_state(pills[i], LV_STATE_CHECKED);
+          }
+          lv_label_set_text(id(cam_live_icon), id(cam_live) ? "\uE034" : "\uE037");
+          lv_label_set_text(id(cam_live_l), id(cam_live) ? "Pause" : "Go live");
+
+  # Start the live view (or show a still when paused) for the selected camera.
+  - id: cam_start
+    then:
+      - script.execute: cam_render
+      - lambda: |-
+          const std::string base = std::string("${companion_url}/api/camera/") + id(cam_names)[id(cam_index)];
+          if (id(cam_live)) {
+            async_image::start_stream(async_image::Slot::CAMERA, base + "/live.mjpeg?w=480&h=640");
+          } else {
+            async_image::stop_stream();
+            async_image::fetch(async_image::Slot::CAMERA, base + ".jpg?w=480&h=640&fresh=1");
+          }
+      - script.execute: cam_status
+
+  - id: cam_stop
+    then:
+      - lambda: 'async_image::stop_stream();'
+
+  - id: cam_select
+    parameters:
+      index: int
+    then:
+      - lambda: |-
+          if (index < 0 || index >= id(cam_count) || index == id(cam_index)) return;
+          id(cam_index) = index;
+          id(cam_frames_prev) = 0;
+      - script.execute: cam_start
+
+  - id: cam_toggle_live
+    then:
+      - lambda: 'id(cam_live) = !id(cam_live);'
+      - script.execute: cam_start
+
+  # Pause and show a fresh full-quality snapshot.
+  - id: cam_snapshot
+    then:
+      - lambda: 'id(cam_live) = false;'
+      - script.execute: cam_start
+
+  - id: cam_status
+    then:
+      - lambda: |-
+          const auto s = async_image::stream_stats();
+          const uint32_t fps = s.frames >= id(cam_frames_prev) ? s.frames - id(cam_frames_prev) : 0;
+          id(cam_frames_prev) = s.frames;
+          const bool fresh = s.frames > 0 && millis() - s.last_frame_ms < 3000;
+          const char *badge;
+          uint32_t dot;
+          std::string stream;
+          if (!id(cam_live)) {
+            badge = "Paused"; dot = ${ui_muted}; stream = "Paused";
+          } else if (s.connected && fresh) {
+            badge = "LIVE"; dot = ${ui_error}; stream = str_sprintf("Live · %u fps", (unsigned) fps);
+          } else {
+            badge = "Connecting"; dot = ${ui_muted}; stream = s.connected ? "Waiting for video" : "Connecting…";
+          }
+          if (strcmp(lv_label_get_text(id(cam_badge_l)), badge) != 0) lv_label_set_text(id(cam_badge_l), badge);
+          lv_obj_set_style_bg_color(id(cam_badge_dot), lv_color_hex(dot), 0);
+          if (stream != lv_label_get_text(id(cam_stream_val))) lv_label_set_text(id(cam_stream_val), stream.c_str());
