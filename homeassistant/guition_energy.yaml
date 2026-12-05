@@ -1,0 +1,67 @@
+# Drop into Home Assistant's packages/ folder as packages/guition_energy.yaml.
+# Daily electricity use for the panel's 7-day Energy chart, and 24 h rack power for the Homelab page.
+#
+# Source: the Glow Statistics integration's long-term statistic glow_statistics:electricity_consumption, the same
+# one HA's Energy dashboard uses. recorder.get_statistics returns each day's kWh (period: day, type: change).
+# Glow data lags a day or two, so the newest entry is often yesterday or earlier and may be a partial day.
+#
+# State: "YYYY-MM-DD=kWh,..." for the 7 newest days that have data, oldest first (well under the 255-char limit).
+# Apply: Developer tools > YAML > Template entities (no restart needed).
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/30"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: recorder.get_statistics
+        data:
+          statistic_ids:
+            - glow_statistics:electricity_consumption
+          start_time: "{{ (today_at() - timedelta(days=10)).isoformat() }}"
+          period: day
+          types:
+            - change
+          units:
+            energy: kWh
+        response_variable: glow
+    sensor:
+      - name: "Guition energy week"
+        unique_id: guition_energy_week
+        icon: mdi:chart-bar
+        state: >-
+          {% set rows = (glow.statistics if glow is defined and glow.statistics is defined else {})
+                        .get('glow_statistics:electricity_consumption', []) %}
+          {% set ns = namespace(out=[]) %}
+          {% for r in rows if r.change is not none %}
+            {% set ns.out = ns.out + [(as_local(as_datetime(r.start)).date() | string) ~ '=' ~ ('%.2f' | format(r.change))] %}
+          {% endfor %}
+          {{ ns.out[-7:] | join(',') if ns.out else this.state | default('') }}
+
+  # Homelab page: hourly mean power of the rack's smart plug for the last 24 h.
+  # State: "H|w,w,..." (H = local hour of the first value, oldest first; HA compiles each hour once it ends).
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/10"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: recorder.get_statistics
+        data:
+          statistic_ids:
+            - sensor.rack_plug_power
+          start_time: "{{ (now() - timedelta(hours=23)).replace(minute=0, second=0, microsecond=0).isoformat() }}"
+          period: hour
+          types:
+            - mean
+        response_variable: rack
+    sensor:
+      - name: "Guition rack power day"
+        unique_id: guition_rack_power_day
+        icon: mdi:chart-bar
+        state: >-
+          {% set rows = (rack.statistics if rack is defined and rack.statistics is defined else {})
+                        .get('sensor.rack_plug_power', []) %}
+          {% set vals = rows | selectattr('mean', 'ne', none) | list %}
+          {% if vals %}{{ as_local(as_datetime(vals[0].start)).hour }}|{{ vals | map(attribute='mean') | map('round', 0) | map('int') | join(',') }}{% else %}{{ this.state | default('') }}{% endif %}

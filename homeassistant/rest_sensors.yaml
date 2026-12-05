@@ -1,0 +1,155 @@
+# Drop into Home Assistant's packages/ folder (e.g. packages/guition_hub.yaml)
+# URLs use the companion add-on's hostname (local-guition-companion). With the Docker deploy instead,
+# replace every local-guition-companion:8088 with 192.168.1.20:8088.
+# Polls homelab metrics every 15 s. Legacy transit sensors use a separate 60 s poll.
+
+rest:
+  - resource: "http://local-guition-companion:8088/api/homelab"
+    scan_interval: 15
+    timeout: 8
+    sensor:
+      # --- Proxmox VE hosts ---
+      - name: "Homelab pve1 CPU"
+        unique_id: homelab_pve1_cpu
+        unit_of_measurement: "%"
+        value_template: >-
+          {% set n = value_json.proxmox | selectattr('name', 'eq', 'pve1') | list | first | default(none) %}
+          {{ n.cpu_pct if n and n.cpu_pct is not none else 0 }}
+
+      - name: "Homelab pve1 RAM"
+        unique_id: homelab_pve1_ram
+        unit_of_measurement: "%"
+        value_template: >-
+          {% set n = value_json.proxmox | selectattr('name', 'eq', 'pve1') | list | first | default(none) %}
+          {{ n.ram_pct if n and n.ram_pct is not none else 0 }}
+
+      - name: "Homelab pve2 CPU"
+        unique_id: homelab_pve2_cpu
+        unit_of_measurement: "%"
+        value_template: >-
+          {% set n = value_json.proxmox | selectattr('name', 'eq', 'pve2') | list | first | default(none) %}
+          {{ n.cpu_pct if n and n.cpu_pct is not none else 0 }}
+
+      - name: "Homelab pve2 RAM"
+        unique_id: homelab_pve2_ram
+        unit_of_measurement: "%"
+        value_template: >-
+          {% set n = value_json.proxmox | selectattr('name', 'eq', 'pve2') | list | first | default(none) %}
+          {{ n.ram_pct if n and n.ram_pct is not none else 0 }}
+
+      - name: "Homelab pve3 CPU"
+        unique_id: homelab_pve3_cpu
+        unit_of_measurement: "%"
+        value_template: >-
+          {% set n = value_json.proxmox | selectattr('name', 'eq', 'pve3') | list | first | default(none) %}
+          {{ n.cpu_pct if n and n.cpu_pct is not none else 0 }}
+
+      - name: "Homelab pve3 RAM"
+        unique_id: homelab_pve3_ram
+        unit_of_measurement: "%"
+        value_template: >-
+          {% set n = value_json.proxmox | selectattr('name', 'eq', 'pve3') | list | first | default(none) %}
+          {{ n.ram_pct if n and n.ram_pct is not none else 0 }}
+
+      # --- Talos Kubernetes & Longhorn ---
+      - name: "Homelab K8s Summary"
+        unique_id: homelab_k8s_summary
+        value_template: >-
+          {% set k = value_json.kubernetes %}
+          {% if not k.configured %}Prometheus not set up
+          {% elif k.error is defined %}Prometheus unavailable
+          {% else %}Nodes: {{ k.ready_nodes }}/{{ k.total_nodes }} Ready
+          Longhorn: {{ k.longhorn_healthy if k.longhorn_healthy is defined and k.longhorn_healthy is not none else '--' }} healthy
+          {% for n in k.nodes[:4] %}
+          {{ n.name }}  C:{{ n.cpu_pct if n.cpu_pct is not none else '--' }}% R:{{ n.ram_pct if n.ram_pct is not none else '--' }}%
+          {% endfor %}{% endif %}
+
+      # --- Synology DSM (192.168.1.5) ---
+      - name: "Homelab Synology Status"
+        unique_id: homelab_synology_status
+        value_template: >-
+          {% set s = value_json.synology %}
+          {% if s.warnings %}Warning: {{ s.warnings[:40] }}{% elif s.awake %}Awake{% else %}Sleeping{% endif %}
+
+      # Capacity + drive temperature while awake ("3.2 of 7.7 TB  ·  35 °C"), built by the companion.
+      - name: "Homelab Synology Detail"
+        unique_id: homelab_synology_detail
+        value_template: >-
+          {% set s = value_json.synology %}
+          {{ s.detail if s.awake and s.detail else ('Nightly backup 03:30 UTC' if not s.awake else 'No storage stats yet') }}
+
+      # --- OPNsense WAN ---
+      - name: "Homelab WAN Down Mbps"
+        unique_id: homelab_wan_down_mbps
+        unit_of_measurement: "Mbps"
+        value_template: "{{ value_json.wan.down_mbps | default(0, true) }}"
+
+      - name: "Homelab WAN Up Mbps"
+        unique_id: homelab_wan_up_mbps
+        unit_of_measurement: "Mbps"
+        value_template: "{{ value_json.wan.up_mbps | default(0, true) }}"
+
+      # --- AdGuard Home (Primary + Backup combined) ---
+      - name: "Homelab AdGuard Queries"
+        unique_id: homelab_adguard_queries
+        value_template: "{{ value_json.adguard.queries_today | default(0) }}"
+
+      - name: "Homelab AdGuard Blocked Pct"
+        unique_id: homelab_adguard_blocked_pct
+        unit_of_measurement: "%"
+        value_template: "{{ value_json.adguard.blocked_pct | default(0) }}"
+
+  # Keep legacy sensor IDs for existing Home Assistant dashboards and automations.
+  - resource: "http://local-guition-companion:8088/api/trains"
+    scan_interval: 60
+    timeout: 8
+    sensor:
+      - name: "Transit Next Dest"
+        unique_id: transit_next_dest
+        value_template: "{{ value_json.next_dest }}"
+
+      - name: "Transit Next Due"
+        unique_id: transit_next_due
+        value_template: "{{ value_json.next_due }}"
+
+      - name: "Transit Next Meta"
+        unique_id: transit_next_meta
+        value_template: >-
+          {% set t = value_json %}
+          {{ t.next_operator }}  {{ t.next_platform }}  •  Exp {{ t.next_expected }}{% if t.next_delay_min > 0 %} (+{{ t.next_delay_min }}m){% endif %}
+
+      - name: "Transit Row 2"
+        unique_id: transit_row_2
+        value_template: "{{ value_json.row2 }}"
+
+      - name: "Transit Row 3"
+        unique_id: transit_row_3
+        value_template: "{{ value_json.row3 }}"
+
+      - name: "Transit Row 4"
+        unique_id: transit_row_4
+        value_template: "{{ value_json.row4 }}"
+
+# If COMPANION_API_KEY is set in the companion's .env, uncomment the headers block on each rest_command
+# and define `companion_api_key` in Home Assistant's secrets.yaml.
+rest_command:
+  guition_wake_synology:
+    url: "http://local-guition-companion:8088/api/actions/upsnap/wake-nas"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
+  guition_shutdown_synology:
+    url: "http://local-guition-companion:8088/api/actions/synology/shutdown"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
+  guition_pause_adguard:
+    url: "http://local-guition-companion:8088/api/actions/adguard/pause?minutes=15"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
+  guition_resume_adguard:
+    url: "http://local-guition-companion:8088/api/actions/adguard/resume"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
