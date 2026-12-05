@@ -1,0 +1,159 @@
+# Home Assistant add-on manifest. The same folder still builds the plain Docker deploy (compose.yaml).
+# Install as a local add-on: copy this folder to /local_apps/guition_companion (/addons on older releases)
+# (tools/deploy_ha_addon.sh), then Settings > Add-ons > Add-on store > Local add-ons. See DOCS.md.
+name: Guition Companion
+version: "1.1.0-beta10"
+slug: guition_companion
+description: Homelab, trains, Today, music and live camera data for the Guition ESP32-P4 panel
+arch:
+  - amd64
+startup: application
+boot: auto
+init: true
+# Home Assistant API through the Supervisor (SUPERVISOR_TOKEN), used when ha_token is left blank.
+homeassistant_api: true
+ports:
+  8088/tcp: 8088
+ports_description:
+  8088/tcp: Panel API (the panel's companion_base_url)
+# Intel iGPU render node for VAAPI decode/scale of camera streams; skipped if the VM has no GPU.
+devices:
+  - /dev/dri/renderD128
+watchdog: "http://[HOST]:[PORT:8088]/healthz"
+options:
+  app_timezone: Europe/London
+  summary_refresh_seconds: 15
+  companion_api_key: ""
+  proxmox_hosts:
+    - pve1=https://192.168.1.11:8006
+    - pve2=https://192.168.1.12:8006
+    - pve3=https://192.168.1.13:8006
+  proxmox_api_token: ""
+  proxmox_verify_tls: false
+  prometheus_url: ""
+  prometheus_verify_tls: false
+  opnsense_url: https://192.168.1.1:8993
+  opnsense_api_key: ""
+  opnsense_api_secret: ""
+  opnsense_wan_interface: wan
+  opnsense_verify_tls: false
+  adguard_primary_url: http://192.168.1.1:3000
+  adguard_backup_url: http://192.168.1.3:3000
+  adguard_username: ""
+  adguard_password: ""
+  synology_host: 192.168.1.5
+  synology_port: 5001
+  synology_username: ""
+  synology_password: ""
+  synology_verify_tls: false
+  synology_stats_refresh_seconds: 600
+  upsnap_url: http://192.168.1.30:8090
+  upsnap_device_id: ""
+  upsnap_username: ""
+  upsnap_password: ""
+  train_provider: raildata
+  raildata_api_key: ""
+  raildata_board_url: ""
+  rtt_refresh_token: ""
+  rtt_active_start: "06:00"
+  rtt_active_end: "23:00"
+  rtt_station_crs: PAD
+  rtt_board_mode: departures
+  rtt_operators: all
+  rtt_refresh_seconds: 180
+  today_weather_entity: ""
+  today_calendars: []
+  today_todo_lists: []
+  today_train_crs: ""
+  today_train_windows: 06:00-09:30,16:00-19:00
+  radar_lat: 51.5154
+  radar_lon: -0.1755
+  radar_zoom: 7
+  radar_width: 544
+  radar_height: 460
+  radar_refresh_seconds: 300
+  radar_basemap_key: ""
+  ha_base_url: http://192.168.1.10
+  ha_token: ""
+  music_browse_entity: ""
+  scrypted_cameras: []
+  scrypted_streams: []
+  camera_live_fps: 15
+  camera_live_quality: 10
+  ffmpeg_hwaccel: auto
+  scrypted_verify_tls: false
+  scrypted_bearer_token: ""
+  camera_target_width: 900
+  camera_target_height: 540
+  camera_fit_mode: contain
+schema:
+  app_timezone: str
+  summary_refresh_seconds: int(5,3600)
+  companion_api_key: password?
+  proxmox_hosts:
+    - str
+  proxmox_api_token: password?
+  proxmox_verify_tls: bool
+  prometheus_url: str?
+  prometheus_verify_tls: bool
+  opnsense_url: str?
+  opnsense_api_key: password?
+  opnsense_api_secret: password?
+  opnsense_wan_interface: str?
+  opnsense_verify_tls: bool
+  adguard_primary_url: str?
+  adguard_backup_url: str?
+  adguard_username: str?
+  adguard_password: password?
+  synology_host: str?
+  synology_port: port
+  synology_username: str?
+  synology_password: password?
+  synology_verify_tls: bool
+  synology_stats_refresh_seconds: int(60,86400)
+  upsnap_url: str?
+  upsnap_device_id: str?
+  upsnap_username: str?
+  upsnap_password: password?
+  train_provider: list(raildata|rtt)
+  raildata_api_key: password?
+  raildata_board_url: str?
+  rtt_refresh_token: password?
+  rtt_active_start: str?
+  rtt_active_end: str?
+  rtt_station_crs: str?
+  rtt_board_mode: str?
+  rtt_operators: str?
+  rtt_refresh_seconds: int(30,3600)
+  today_weather_entity: str?
+  today_calendars:
+    - str
+  today_todo_lists:
+    - str
+  today_train_crs: str?
+  today_train_windows: str?
+  radar_lat: float
+  radar_lon: float
+  radar_zoom: int(1,7)
+  radar_width: int(64,1280)
+  radar_height: int(64,800)
+  radar_refresh_seconds: int(60,3600)
+  # CARTO basemap key (free: carto.com/basemaps/apikey); blank shows an "API key required" watermark.
+  radar_basemap_key: password?
+  ha_base_url: url
+  # Blank: use the Supervisor's token (no long-lived token needed).
+  ha_token: password?
+  music_browse_entity: str?
+  # name=snapshot_url and name=rtsp_url entries; both contain Scrypted tokens.
+  scrypted_cameras:
+    - str
+  scrypted_streams:
+    - str
+  camera_live_fps: int(1,20)
+  camera_live_quality: int(2,31)
+  ffmpeg_hwaccel: list(auto|vaapi|none)
+  scrypted_verify_tls: bool
+  scrypted_bearer_token: password?
+  camera_target_width: int(64,1920)
+  camera_target_height: int(64,1080)
+  camera_fit_mode: list(contain|cover)

@@ -1,0 +1,7 @@
+# Keep secrets and dev files out of the image build context (Docker deploy and Home Assistant add-on).
+.env
+tests/
+compose.yaml
+**/__pycache__
+**/*.pyc
+.DS_Store

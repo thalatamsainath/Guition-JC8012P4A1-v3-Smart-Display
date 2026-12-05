@@ -1,0 +1,29 @@
+# Plain Docker deploy of the companion (any Linux host on your LAN, e.g. next to Scrypted)
+services:
+  guition-companion:
+    build: .
+    # One image name for every deploy path (a compose UI or `docker compose`), and always rebuild from
+    # these files on deploy so a redeploy can never fall back to a stale cached image.
+    image: guition-companion:local
+    pull_policy: build
+    container_name: guition-companion
+    restart: unless-stopped
+    user: "10001:10001"
+    env_file:
+      - .env
+    ports:
+      - "8088:8088"
+    # Intel iGPU VAAPI (/dev/dri/renderD128) for hardware RTSP H.264/HEVC decode & scaling
+    devices:
+      - "/dev/dri:/dev/dri"
+    group_add:
+      - "44"
+      - "991"
+    # Lets the container reach services on the Docker host itself (LAN hosts need nothing extra)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
