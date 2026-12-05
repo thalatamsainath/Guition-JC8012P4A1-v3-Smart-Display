@@ -1,0 +1,6 @@
+dependencies:
+  # Must match the ESP-Hosted host library ESPHome builds the P4 with (esp_hosted 3.1.0 on ESPHome 2026.11)
+  espressif/esp_hosted:
+    version: "==3.1.0"
+  idf:
+    version: ">=5.5"

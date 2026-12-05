@@ -1,0 +1,52 @@
+# ── ESP-Hosted co-processor for an MCU host over SDIO ───────────────────────
+CONFIG_ESP_HOSTED=y
+CONFIG_ESP_HOSTED_CP=y
+CONFIG_ESP_HOSTED_CP_FOR_MCU=y
+CONFIG_ESP_HOSTED_CP_RPC_V2=y
+
+# ── Wi-Fi (as ESPHome's stock image, without WPA2-Enterprise: the panel has no eap: config) ──
+CONFIG_ESP_HOSTED_CP_FEAT_WIFI=y
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+
+# ── BLE controller, HCI over the hosted bus (VHCI), as ESPHome's stock image ──
+CONFIG_ESP_HOSTED_CP_FEAT_BT=y
+CONFIG_ESP_HOSTED_CP_BT_ENABLED=y
+CONFIG_ESP_HOSTED_CP_FEAT_BT_HCI_VHCI=y
+CONFIG_BT_ENABLED=y
+CONFIG_BT_CONTROLLER_ONLY=y
+
+# ── OpenThread RCP, spinel over the hosted bus (ESP_AUX_IF) ──
+CONFIG_ESP_HOSTED_CP_FEAT_OPENTHREAD=y
+CONFIG_OPENTHREAD_ENABLED=y
+CONFIG_OPENTHREAD_RADIO=y
+CONFIG_OPENTHREAD_RCP_CUSTOM=y
+CONFIG_OPENTHREAD_DIAG=n
+CONFIG_OPENTHREAD_COMMISSIONER=n
+CONFIG_OPENTHREAD_JOINER=n
+CONFIG_OPENTHREAD_BORDER_ROUTER=n
+CONFIG_OPENTHREAD_CLI=n
+CONFIG_OPENTHREAD_SRP_CLIENT=n
+CONFIG_OPENTHREAD_DNS_CLIENT=n
+CONFIG_OPENTHREAD_TASK_SIZE=3072
+CONFIG_OPENTHREAD_CONSOLE_ENABLE=n
+CONFIG_OPENTHREAD_LOG_LEVEL_DYNAMIC=n
+
+# Wi-Fi, BLE and 802.15.4 share the C6 radio. The P4 pairs this with CONFIG_OPENTHREAD_RX_ON_WHEN_IDLE=n.
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# ── Flash layout: the host only replaces the app, so this table never reaches the chip. The image has to
+# fit the smallest update slot a C6 can have (1536 KB, one that shipped with esp_hosted 2.x). ──
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_eh_cp_ota_4m.csv"
+
+# ── OS ──
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_WIFI_NVS_ENABLED=y
+
+# ── Size first, as ESPHome builds its images ──
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# ── Reproducible image: no build date/time, and source paths mapped to fixed prefixes, so the same source,
+# ESP-IDF commit and component lock give the same bytes on any machine (build.sh checks the SHA-256) ──
+CONFIG_APP_REPRODUCIBLE_BUILD=y
