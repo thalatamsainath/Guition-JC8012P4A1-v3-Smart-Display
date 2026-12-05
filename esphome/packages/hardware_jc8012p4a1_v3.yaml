@@ -1,0 +1,211 @@
+# Hardware definition for Guition JC8012P4A1 v3 (ESP32-P4 v3.x production silicon + ESP32-C6)
+# Display: 10.1" 800x1280 IPS MIPI-DSI (JD9365), rotated 90 deg -> 1280x800 landscape
+# Touch:   GSL3680 capacitive touch over shared I2C (SDA GPIO7, SCL GPIO8)
+# Audio:   ES8311 codec (I2C 0x18) + NS4150B speaker amp (enable GPIO20) — configured in audio_voice_assist.yaml
+
+esp32:
+  board: esp32-p4_r3
+  variant: esp32p4
+  # 400 MHz needs production (rev3+) silicon; ESPHome still calls it experimental on the P4.
+  # The bootloader rolls back to the previous firmware if a build fails to boot.
+  cpu_frequency: 400MHz
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    components:
+      - espressif/esp_video^2.6.0
+    sdkconfig_options:
+      # Extra POSIX sockets for the Core 0 H.264 RTSP server (listen + up to 2 clients).
+      CONFIG_LWIP_MAX_SOCKETS: "24"
+      # ESP32-P4 MIPI-CSI camera + ISP + hardware H.264 encoder (esp_video).
+      CONFIG_ESP_VIDEO_ENABLE_MIPI_CSI_VIDEO_DEVICE: "y"
+      CONFIG_ESP_VIDEO_ENABLE_ISP_VIDEO_DEVICE: "y"
+      CONFIG_ESP_VIDEO_ENABLE_HW_H264_VIDEO_DEVICE: "y"
+      CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER: "y"
+      CONFIG_ESP_VIDEO_ENABLE_DVP_VIDEO_DEVICE: "n"
+      # Keep CSI driver backup buffer in PSRAM so a brief TCP/RTSP pause never triggers an ISR assert.
+      CONFIG_ESP_VIDEO_DISABLE_MIPI_CSI_DRIVER_BACKUP_BUFFER: "n"
+      # Enforce CONFIG_LOG_DEFAULT_LEVEL (ERROR) at runtime so prebuilt libesp_ipa.a DEBUG logs (~180/s)
+      # are dropped before formatting instead of flooding UART0 and starving the task watchdog.
+      CONFIG_LOG_DYNAMIC_LEVEL_CONTROL: "y"
+      # Offload non-ISR worker task stacks and caches to 250 MHz Hex PSRAM so internal SRAM
+      # fits both LVGL's 12% (250 KB) draw buffer and the HW H.264 encoder's 46 KB ref strip.
+      CONFIG_ISP_PIPELINE_CONTROLLER_TASK_STACK_USE_PSRAM: "y"
+      CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM: "y"
+      CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM: "y"
+      CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM: "y"
+      CONFIG_MDNS_MEMORY_ALLOC_SPIRAM: "y"
+      CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM: "y"
+      # Cache more rounded-corner radius masks across the card-heavy UI (default 4).
+      CONFIG_LV_DRAW_SW_CIRCLE_CACHE_SIZE: "12"
+      # 60 Hz LVGL refresh cadence (default 33 ms) cuts live-video frame jitter and improves swipe feel.
+      CONFIG_LV_DEF_REFR_PERIOD: "16"
+      # Keep MIPI-DSI DMA restart ISR in IRAM so NVS/flash writes never flash a green/corrupted frame.
+      CONFIG_LCD_DSI_ISR_CACHE_SAFE: "y"
+      # MIPI-DSI cache-safe enables DW-GDMA IRAM-safe, which requires MIPI-CSI context in internal RAM too.
+      CONFIG_CAM_CTLR_MIPI_CSI_ISR_CACHE_SAFE: "y"
+      # Route mbedTLS allocations to PSRAM instead of internal HP SRAM.
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
+      # Run Hex PSRAM at 250 MHz on rev3+ silicon (speeds up XIP code/fonts, MIPI-DSI & PPA bandwidth).
+      CONFIG_SPIRAM_SPEED_250M: "y"
+      CONFIG_SPIRAM_SPEED_200M: "n"
+      # Skip walking all 32 MB of PSRAM on every reboot (~1 s faster boot/OTA restart).
+      CONFIG_SPIRAM_MEMTEST: "n"
+      # Shorter flash erase bursts so LVGL & MIPI-DSI stay smooth during NVS/OTA writes.
+      CONFIG_SPI_FLASH_ERASE_YIELD_DURATION_MS: "10"
+      CONFIG_SPI_FLASH_ERASE_YIELD_TICKS: "5"
+      # Round RGB565 alpha/font blends half-up instead of truncating down (matches LVGL 9.5 default).
+      CONFIG_LV_COLOR_MIX_ROUND_OFS: "128"
+      # Bluetooth (Settings > Network, off by default): put the Bluedroid host's buffers in PSRAM and only
+      # allocate them while BLE is on, so internal SRAM stays free for LVGL's draw buffer.
+      CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"
+      CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY: "y"
+    advanced:
+      # No chip-specific flash drivers needed; frees IRAM (ESPHome's own build hint).
+      flash_chip: generic
+      # Optimise for speed (-O2) instead of size: LVGL draws and rotates every pixel in software here.
+      # The image still fits easily in the 7.75 MB app slot.
+      compiler_optimization: PERF
+      # Execute firmware & rodata (fonts/icons) from 200 MHz Hex PSRAM instead of slower SPI Flash.
+      execute_from_psram: true
+      # LVGL draws on the loop task. With the deeper Settings trees (Network lists, keyboard sheet) the default
+      # 8 KB stack overflowed inside the RGB565 blend handler (fault on its first stack store).
+      loop_task_stack_size: 16384
+      # esp_video registers V4L2 device nodes (/dev/video0, /dev/video11) via ESP-IDF VFS.
+      disable_vfs_support_select: false
+      disable_vfs_support_dir: false
+
+psram:
+  mode: hex
+  speed: 200MHz
+
+# Internal LDO rail required for the MIPI-DSI PHY on JC8012P4A1
+esp_ldo:
+  - channel: 3
+    voltage: 2.5V
+
+# ESP32-C6 wireless coprocessor over SDIO (ESP-Hosted)
+esp32_hosted:
+  variant: ESP32C6
+  type: sdio
+  reset_pin: 54
+  cmd_pin: 19
+  clk_pin: 18
+  d0_pin: 14
+  d1_pin: 15
+  d2_pin: 16
+  d3_pin: 17
+
+# ESP32-C6 Wi-Fi coprocessor firmware, embedded in the P4 image so it can be installed
+# even when Wi-Fi is down. It must match the ESP-Hosted library ESPHome pins
+# (ESPHome 2026.11.x -> esp_hosted 3.1.0). Official images and hashes:
+# https://esphome.github.io/esp-hosted-firmware/manifest/esp32c6.json
+# When you move to a newer ESPHome that bumps esp_hosted, update url + sha256 to match.
+update:
+  - platform: esp32_hosted
+    id: coprocessor_update
+    name: "Wi-Fi Coprocessor Firmware"
+    type: embedded
+    # Stock ESP-Hosted 3.1.0 image (Wi-Fi + BLE).
+    url: "https://esphome.github.io/esp-hosted-firmware/v3.1.0/network_adapter_esp32c6.bin"
+    sha256: "4ac31b47eb3bf7e239e657173dcb317433a2cc7799a4ec518aeda9856d06d614"
+    # Thread co-processor image (docs/thread.md): ESP-Hosted 3.1.0 Wi-Fi + BLE + OpenThread RCP, built by
+    # tools/c6_thread_rcp/build.sh. Swap these in for the two lines above. It reports the same version (3.1.0)
+    # as the stock image, so it is never pushed on its own: install it with the "Install Thread C6 Firmware"
+    # button (packages/c6_firmware.yaml). To go back, swap the stock lines in again and press the same button.
+    # path: firmware/guition_c6_thread_rcp.bin
+    # sha256: "afa9bc43fa919bf74e51c5bb4329a401d5d7a9c8f941d0eeeeea8906911f8236"
+    # Installs automatically at boot whenever the C6 runs a different version. Only when the C6 actually
+    # answered: a stalled hosted link reads as "unknown", which must never trigger a co-processor rewrite.
+    on_update_available:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                const auto &v = id(coprocessor_update).update_info.current_version;
+                return !v.empty() && v != "unknown";
+            then:
+              - update.perform: coprocessor_update
+            else:
+              - logger.log:
+                  level: WARN
+                  format: "C6 version unknown (hosted link not answering); automatic co-processor update skipped"
+
+i2c:
+  id: bus_a
+  sda: GPIO7
+  scl: GPIO8
+  scan: true
+  frequency: 400kHz
+
+# Onboard 2 MP OV02C10 MIPI-CSI camera sensor (registers itself into esp_cam_sensor + P4 rev3 IPA tuning).
+ov02c10:
+  lanes: 1
+  mode: 1920x1080
+  horizontal_mirror: true
+
+output:
+  # Touch controller reset line, shared with the gsl3670 driver so boot can give the chip a
+  # proper long reset (the driver's own 1 ms pulse doesn't recover it after a soft restart).
+  - platform: gpio
+    id: touch_reset_line
+    pin:
+      number: GPIO22
+      allow_other_uses: true
+
+  - platform: ledc
+    pin: GPIO23
+    id: backlight_pwm
+    # Ultrasonic PWM (25 kHz, 11-bit resolution on P4): 5 kHz sits in peak hearing range and makes the backlight inductor whine.
+    frequency: 25000Hz
+
+light:
+  - platform: monochromatic
+    id: display_backlight
+    name: "Display Backlight"
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 250ms
+
+display:
+  - platform: mipi_dsi
+    id: main_display
+    # V3 production units (ESP32-P4 rev3.2) ship with the newer panel init (JC8012P4A1-V2).
+    # Switch to JC8012P4A1 if you have an older batch panel.
+    model: JC8012P4A1-V2
+    reset_pin: GPIO27
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  # Same pins, mapping and controller firmware as ESPHome's GUITION-JC8012P4A1 preset, but
+  # POLLED instead of interrupt-driven. With the interrupt, a touch event raised while the chip
+  # starts (e.g. after an OTA/software restart) holds INT low, no new falling edge ever arrives,
+  # and touch stays dead until a power cycle. Polling every 16 ms cannot get stuck that way.
+  - platform: gsl3670
+    id: main_touch
+    model: CUSTOM
+    i2c_id: bus_a
+    address: 0x40
+    reset_pin:
+      number: GPIO22
+      allow_other_uses: true
+    update_interval: 16ms
+    transform:
+      swap_xy: true
+      mirror_x: true
+      mirror_y: false
+    calibration:
+      x_min: 20
+      y_min: 20
+      x_max: 880
+      y_max: 1648
+    firmware:
+      url: "https://github.com/esphome-libs/gsl3670-firmware/releases/download/v1.0.0/seeed-d1001-fw.bin"
+      sha256: "2e50501ad83656fb6fa3d92591f9f31add4d442c8e8a79f29f5c4d335bd127a4"
+    on_touch:
+      - logger.log:
+          format: "Touch at %d,%d"
+          args: [touch.x, touch.y]
+          level: DEBUG
+      - script.execute: panel_touch_wake
