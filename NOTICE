@@ -1,0 +1,34 @@
+Guition Homelab Hub
+Copyright 2026 Sainath Thalatam
+
+Licensed under the Apache License, Version 2.0 (see LICENSE), except for the
+third-party material below, which keeps its own license.
+
+Third-party code in this repository
+-----------------------------------
+
+esphome/idf_components/openthread/
+  ESP-IDF "openthread" component port layer, with the custom spinel transport
+  backported from ESP-IDF master.
+  Copyright Espressif Systems (Shanghai) CO LTD.
+  Apache License 2.0 (SPDX headers in each file).
+
+esphome/components/openthread/
+  Derived from ESPHome's openthread component (https://github.com/esphome/esphome),
+  modified to use the ESP32-C6 co-processor as a hosted radio and to switch
+  border routing at runtime.
+  Copyright ESPHome contributors. ESPHome's licensing applies: C/C++ files are
+  GPL-3.0, Python files are MIT.
+
+companion/app/data/stations.json
+  Trimmed from the uk-railway-stations dataset by David Wheatley, derived from
+  Trainline EU's stations dataset. Open Database License (ODbL) 1.0.
+  See companion/app/data/STATIONS_LICENSE.md.
+
+Fetched at build or run time (not included here)
+------------------------------------------------
+
+- Fonts: Outfit, Reenie Beanie, Roboto Mono (SIL Open Font License 1.1) via Google
+  Fonts; Material Icons / Material Symbols (Apache License 2.0) by Google.
+- ESP-Hosted co-processor firmware for the ESP32-C6 (Espressif, Apache License 2.0).
+- Map tiles: RainViewer radar and CARTO basemaps, under their own terms of use.

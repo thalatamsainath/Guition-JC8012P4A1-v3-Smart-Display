@@ -1,0 +1,17 @@
+# Secrets & local overrides (never commit real tokens/passwords)
+esphome/secrets.yaml
+companion/.env
+
+# Build & tool caches
+esphome/.esphome/
+esphome/build/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+.venv-esphome/
+
+# Thread C6 co-processor image: build it with tools/c6_thread_rcp/build.sh (not committed)
+esphome/firmware/guition_c6_thread_rcp.bin
