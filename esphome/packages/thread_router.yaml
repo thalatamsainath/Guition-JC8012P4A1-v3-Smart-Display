@@ -1,0 +1,81 @@
+# Thread on the onboard ESP32-C6 (Guition JC8012P4A1).
+#
+# The P4 runs OpenThread; the C6 is its 802.15.4 radio (RCP), with spinel carried over the existing
+# ESP-Hosted SDIO link. Needs:
+#   - components/openthread: ESPHome's openthread component with `radio: esp32_hosted` and a runtime
+#     border-routing switch
+#   - idf_components/openthread: ESP-IDF 5.5.6's openthread port with the custom spinel transport
+#     backported from ESP-IDF master
+#   - C6 firmware with the OpenThread RCP feature (tools/c6_thread_rcp, embedded as firmware/guition_c6_thread_rcp.bin).
+#     The image is not in git: run tools/c6_thread_rcp/build.sh before the first panel build.
+#     Install it once with "Install Thread C6 Firmware" (packages/c6_firmware.yaml); until then Thread
+#     reports the RCP as missing.
+#
+# Router (repeater) mode by default: the panel joins the existing Thread network as a router.
+# "Thread Mode" (Home Assistant, or Settings > Thread on the panel) picks Router, Border router or Off.
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [openthread]
+
+network:
+  enable_ipv6: true
+  # openthread asks for IPv4 off by default; the panel still needs it for HA, the companion and the cameras
+  enable_ipv4: true
+
+openthread:
+  id: openthread_id
+  radio: esp32_hosted
+  device_type: FTD
+  # Settings > Devices & services > Thread > (i) on the preferred network > Active dataset TLVs
+  tlv: !secret thread_tlv
+  border_router:
+  border_routing: false
+
+select:
+  - platform: template
+    id: thread_mode
+    name: "Thread Mode"
+    icon: mdi:access-point-network
+    entity_category: config
+    # Indices matter (restore_value keeps the index; thread_panel.h uses them): 0 Router, 1 Border router, 2 Off.
+    options:
+      - "Router"
+      - "Border router"
+      - "Off"
+    initial_option: "Router"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: |-
+          id(openthread_id).set_border_routing(x == "Border router");
+
+# Settings > Thread: keeps the stack in line with Thread Mode (Off turns the Thread interface off) and refreshes
+# the data the page shows.
+interval:
+  - interval: 1s
+    then:
+      - lambda: 'thread_panel::tick(id(thread_mode));'
+
+text_sensor:
+  - platform: openthread_info
+    role:
+      name: "Thread Role"
+    rloc16:
+      name: "Thread RLOC16"
+    channel:
+      name: "Thread Channel"
+
+sensor:
+  - platform: openthread_info
+    tx_retries:
+      name: "Thread TX Retries"
+      update_interval: 60s
+    tx_err_cca:
+      name: "Thread TX CCA Errors"
+      update_interval: 60s
+    partition_id_changes:
+      name: "Thread Partition Changes"
+      update_interval: 60s
