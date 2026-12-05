@@ -1,0 +1,386 @@
+# Today: a glanceable day page (time, weather, calendar, to-do, notifications), kept apart from Home's controls.
+# Data comes from the companion's /api/today (packages/today.yaml fetches it); today_page.h fills the lists,
+# the hourly chart, the week bars, the notifications row and both pop-ups from that JSON.
+#
+#  - The lines beside the clock are a short priority list: bins only on the evening before a bin/recycling calendar
+#    event, the next train only in TODAY_TRAIN_WINDOWS, sunset/sunrise otherwise.
+#  - Calendar and to-do show three items; tapping either card opens the full list. Ticking an item in the to-do
+#    pop-up or dismissing a notification goes straight to Home Assistant.
+#  - Calendar, to-do and notifications each have an empty state instead of a blank card.
+#  - The weather card's radar button swaps the forecast for the RainViewer rain radar (fetched while it shows).
+id: tile_today
+row: 0
+column: 0
+bg_opa: TRANSP
+pad_top: 90
+pad_left: 28
+pad_right: 28
+pad_bottom: 28
+scrollable: false
+widgets:
+  # ---------- Clock + at-a-glance lines ----------
+  - obj:
+      styles: style_material_card
+      x: 0
+      y: 0
+      width: 600
+      height: 250
+      radius: 40
+      pad_left: 40
+      pad_right: 32
+      scrollable: false
+      widgets:
+        - obj:
+            align: LEFT_MID
+            width: SIZE_CONTENT
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            scrollable: false
+            layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+            widgets:
+              - label: { id: today_greeting, text: "Hello there", text_font: font_script, text_color: "${ui_accent_ink}" }
+              - label: { id: today_clock, text: "--:--", text_font: font_hero }
+              - label: { id: today_date, text: "Loading date...", text_font: font_md, text_color: "${ui_muted}" }
+        - obj:
+            align: RIGHT_MID
+            width: 222
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            scrollable: false
+            layout: { type: FLEX, flex_flow: COLUMN, pad_row: 18 }
+            widgets:
+              - obj: &glance
+                  id: today_glance1
+                  hidden: true
+                  width: 100%
+                  height: SIZE_CONTENT
+                  bg_opa: TRANSP
+                  scrollable: false
+                  layout: { type: FLEX, flex_flow: ROW, flex_align_cross: START, pad_column: 12 }
+                  widgets:
+                    - label: { id: today_glance1_icon, text: "\uE430", text_font: font_material_icons, text_color: "${ui_accent_ink}" }
+                    - obj: &glance_text
+                        flex_grow: 1
+                        height: SIZE_CONTENT
+                        bg_opa: TRANSP
+                        layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                        widgets:
+                          - label: { id: today_glance1_title, text: "", text_font: font_sm, width: 100%, height: 25, long_mode: DOT }
+                          - label: { id: today_glance1_sub, text: "", text_font: font_caption, text_color: "${ui_muted}", width: 100%, height: 20, long_mode: DOT }
+              - obj:
+                  <<: *glance
+                  id: today_glance2
+                  widgets:
+                    - label: { id: today_glance2_icon, text: "\uE430", text_font: font_material_icons, text_color: "${ui_accent_ink}" }
+                    - obj:
+                        <<: *glance_text
+                        widgets:
+                          - label: { id: today_glance2_title, text: "", text_font: font_sm, width: 100%, height: 25, long_mode: DOT }
+                          - label: { id: today_glance2_sub, text: "", text_font: font_caption, text_color: "${ui_muted}", width: 100%, height: 20, long_mode: DOT }
+              - obj:
+                  <<: *glance
+                  id: today_glance3
+                  widgets:
+                    - label: { id: today_glance3_icon, text: "\uE430", text_font: font_material_icons, text_color: "${ui_accent_ink}" }
+                    - obj:
+                        <<: *glance_text
+                        widgets:
+                          - label: { id: today_glance3_title, text: "", text_font: font_sm, width: 100%, height: 25, long_mode: DOT }
+                          - label: { id: today_glance3_sub, text: "", text_font: font_caption, text_color: "${ui_muted}", width: 100%, height: 20, long_mode: DOT }
+
+  # ---------- Weather: now, hourly, this week ----------
+  - obj:
+      styles: style_material_card
+      x: 614
+      y: 0
+      width: 610
+      height: 536
+      radius: 40
+      pad_left: 32
+      pad_right: 32
+      pad_top: 26
+      pad_bottom: 22
+      scrollable: false
+      widgets:
+        # Forecast view (the radar button swaps it for the rain radar; today_toggle_radar in today.yaml)
+        - obj:
+            id: today_wx_forecast
+            width: 100%
+            height: 100%
+            bg_opa: TRANSP
+            pad_all: 0
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: { id: today_wx_icon, text: "\uF15C", text_font: font_wx_xl, text_color: "${ui_muted}", x: -4, y: -6 }
+              - label: { id: today_wx_temp, text: "--", text_font: font_wx_temp, x: 84, y: -10 }
+              - obj:
+                  x: 214
+                  y: 0
+                  width: 286
+                  height: SIZE_CONTENT
+                  bg_opa: TRANSP
+                  scrollable: false
+                  layout: { type: FLEX, flex_flow: COLUMN, pad_row: 2 }
+                  widgets:
+                    - label: { id: today_wx_cond, width: 100%, height: 30, long_mode: DOT, text: "Loading weather...", text_font: font_md }
+                    - label: { id: today_wx_sub, width: 100%, height: 25, long_mode: DOT, text: "", text_font: font_sm, text_color: "${ui_muted}" }
+                    - label: { id: today_wx_note, width: 100%, height: 25, long_mode: DOT, text: "", text_font: font_sm, text_color: "${ui_muted}" }
+              - obj:
+                  id: today_hourly
+                  x: 0
+                  y: 100
+                  width: 100%
+                  height: 190
+                  bg_opa: TRANSP
+                  pad_all: 0
+                  scrollable: false
+                  widgets:
+                    # Declared here so LVGL's line widget is compiled in; today_page.h sets its points.
+                    - line: { id: today_hourly_line, hidden: true, points: [{x: 0, y: 0}, {x: 1, y: 0}] }
+              - obj:
+                  id: today_week
+                  x: 0
+                  y: 308
+                  width: 100%
+                  height: 180
+                  bg_opa: TRANSP
+                  pad_all: 0
+                  scrollable: false
+        - obj:
+            id: today_radar_panel
+            width: 100%
+            height: 100%
+            bg_opa: TRANSP
+            pad_all: 0
+            hidden: true
+            scrollable: false
+            clickable: false
+            widgets:
+              - obj:
+                  styles: style_material_inset
+                  align: CENTER
+                  width: 544
+                  height: 460
+                  radius: 24
+                  clickable: false
+              - image:
+                  id: radar_img_widget
+                  src: image_blank
+                  align: CENTER
+                  width: 544
+                  height: 460
+        - button:
+            id: today_radar_btn
+            x: 502
+            y: 0
+            width: 44
+            height: 44
+            radius: 22
+            bg_color: "${ui_inset}"
+            pad_all: 0
+            checkable: true
+            checked:
+              styles: style_tab_active
+            on_click:
+              - script.execute: today_toggle_radar
+            widgets:
+              - label: { text: "\uF04E", text_font: font_material_icons, align: CENTER }
+
+  # ---------- Compact calendar + to-do (tap for the full list) ----------
+  - obj:
+      styles: style_material_card
+      x: 0
+      y: 264
+      width: 293
+      height: 272
+      radius: 40
+      pad_left: 24
+      pad_right: 20
+      pad_top: 20
+      pad_bottom: 16
+      scrollable: false
+      clickable: true
+      pressed: { bg_color: "${ui_pressed}" }
+      on_click:
+        - lambda: 'lv_obj_set_hidden(id(today_cal_popup), false);'
+      layout: { type: FLEX, flex_flow: COLUMN, pad_row: 8 }
+      widgets:
+        - obj: &card_head
+            width: 100%
+            height: SIZE_CONTENT
+            bg_opa: TRANSP
+            scrollable: false
+            clickable: false
+            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 8 }
+            widgets:
+              - label: { text: "\uE878", text_font: font_material_icons, text_color: "${ui_muted}" }
+              - label: { text: "Calendar", text_font: font_caption, text_color: "${ui_muted}", flex_grow: 1 }
+              - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}" }
+        - obj:
+            id: today_cal_list
+            hidden: true
+            width: 100%
+            flex_grow: 1
+            bg_opa: TRANSP
+            scrollable: false
+            clickable: false
+        - obj:
+            id: today_cal_empty
+            width: 100%
+            flex_grow: 1
+            bg_opa: TRANSP
+            scrollable: false
+            clickable: false
+            layout: { type: FLEX, flex_flow: COLUMN, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_row: 4 }
+            widgets:
+              - label: { text: "\uE878", text_font: font_icons_lg, text_color: "${ui_track}" }
+              - label: { text: "Nothing on today", text_font: font_sm }
+              - label: { id: today_cal_next, text: "", text_font: font_caption, text_color: "${ui_muted}", width: 245, text_align: CENTER, long_mode: DOT, height: 20 }
+        - label: { id: today_cal_more, text: "", text_font: font_caption, text_color: "${ui_muted}" }
+
+  - obj:
+      styles: style_material_card
+      x: 307
+      y: 264
+      width: 293
+      height: 272
+      radius: 40
+      pad_left: 24
+      pad_right: 20
+      pad_top: 20
+      pad_bottom: 16
+      scrollable: false
+      clickable: true
+      pressed: { bg_color: "${ui_pressed}" }
+      on_click:
+        - lambda: 'lv_obj_set_hidden(id(today_todo_popup), false);'
+      layout: { type: FLEX, flex_flow: COLUMN, pad_row: 8 }
+      widgets:
+        - obj:
+            <<: *card_head
+            widgets:
+              - label: { text: "\uE834", text_font: font_material_icons, text_color: "${ui_muted}" }
+              - label: { text: "To do", text_font: font_caption, text_color: "${ui_muted}", flex_grow: 1 }
+              - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}" }
+        - obj:
+            id: today_todo_list
+            hidden: true
+            width: 100%
+            flex_grow: 1
+            bg_opa: TRANSP
+            scrollable: false
+            clickable: false
+        - obj:
+            id: today_todo_empty
+            width: 100%
+            flex_grow: 1
+            bg_opa: TRANSP
+            scrollable: false
+            clickable: false
+            layout: { type: FLEX, flex_flow: COLUMN, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_row: 4 }
+            widgets:
+              - label: { text: "\uE86C", text_font: font_icons_lg, text_color: "${ui_track}" }
+              - label: { text: "All done", text_font: font_sm }
+              - label: { text: "Nothing left on your list", text_font: font_caption, text_color: "${ui_muted}" }
+        - label: { id: today_todo_more, text: "", text_font: font_caption, text_color: "${ui_muted}" }
+
+  # ---------- Notifications (cards built by today_page.h) ----------
+  - obj:
+      id: today_notif_row  # flex row set up in today_page::init
+      x: 0
+      y: 550
+      width: 100%
+      height: 132
+      bg_opa: TRANSP
+      scrollable: false
+
+  # ---------- Pop-ups (full lists). Tap outside or x to close; they also close when the page changes. ----------
+  - obj: &popup_scrim
+      id: today_cal_popup
+      hidden: true
+      x: -28
+      y: -90
+      width: 1280
+      height: 800
+      bg_color: ${ui_scrim}
+      bg_opa: 50%
+      radius: 0
+      border_width: 0
+      scrollable: false
+      on_click:
+        - lambda: 'lv_obj_set_hidden(lv_event_get_target_obj(event), true);'
+      widgets:
+        - obj:
+            styles: style_material_dialog
+            align: CENTER
+            y: 20
+            width: 760
+            height: 600
+            pad_left: 36
+            pad_right: 24
+            pad_top: 24
+            pad_bottom: 20
+            scrollable: false
+            layout: { type: FLEX, flex_flow: COLUMN, pad_row: 10 }
+            widgets:
+              - obj: &popup_head
+                  width: 100%
+                  height: SIZE_CONTENT
+                  bg_opa: TRANSP
+                  scrollable: false
+                  layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 12 }
+                  widgets:
+                    - label: { text: "Calendar", text_font: font_lg, flex_grow: 1 }
+                    - button: &popup_close
+                        width: 52
+                        height: 52
+                        radius: 26
+                        bg_color: ${ui_inset}
+                        bg_opa: COVER
+                        border_width: 0
+                        shadow_width: 0
+                        pressed: { bg_color: "${ui_pressed}" }
+                        on_click:
+                          - lambda: |-
+                              lv_obj_t *o = lv_event_get_target_obj(event);
+                              for (int i = 0; i < 3; i++) o = lv_obj_get_parent(o);  // button > head > dialog > scrim
+                              lv_obj_set_hidden(o, true);
+                        widgets:
+                          - label: { text: "\uE5CD", text_font: font_material_icons, text_color: "${ui_muted}", align: CENTER }
+              - obj: &popup_body
+                  id: today_cal_pop_body
+                  width: 100%
+                  flex_grow: 1
+                  bg_opa: TRANSP
+                  scrollable: true
+                  scroll_dir: VER
+                  scrollbar_mode: AUTO
+
+  - obj:
+      <<: *popup_scrim
+      id: today_todo_popup
+      widgets:
+        - obj:
+            styles: style_material_dialog
+            align: CENTER
+            y: 20
+            width: 760
+            height: 600
+            pad_left: 36
+            pad_right: 24
+            pad_top: 24
+            pad_bottom: 20
+            scrollable: false
+            layout: { type: FLEX, flex_flow: COLUMN, pad_row: 10 }
+            widgets:
+              - obj:
+                  <<: *popup_head
+                  widgets:
+                    - label: { text: "To do", text_font: font_lg, flex_grow: 1 }
+                    - label: { id: today_todo_pop_count, text: "", text_font: font_sm, text_color: "${ui_muted}" }
+                    - button: *popup_close
+              - obj:
+                  <<: *popup_body
+                  id: today_todo_pop_body
+              - label: { text: "Tap an item to tick it off. Add items by voice: \"add milk to my shopping list\"", text_font: font_caption, text_color: "${ui_muted}" }

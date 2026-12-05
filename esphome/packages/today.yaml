@@ -1,0 +1,93 @@
+# Today page data: fetch the companion's /api/today and act on to-do ticks and notification dismissals.
+# Rendering lives in today_page.h (initialised in guition-hub.yaml on_boot); the async_http result is handed to
+# today_page::apply() from the shared async dispatcher in guition-hub.yaml.
+
+globals:
+  - id: today_loaded
+    type: bool
+    initial_value: "false"
+  - id: radar_updated_at
+    type: uint32_t
+    initial_value: '0'
+  # Theme of the last radar request; a theme change fetches the matching light/dark map straight away.
+  - id: radar_dark
+    type: bool
+    initial_value: "false"
+
+interval:
+  - interval: 30s
+    then:
+      - script.execute: refresh_radar_if_stale
+  # Every minute while Today is showing, every 5 minutes otherwise (keeps the page fresh for when it comes back),
+  # and every 10 s until the first good response after boot.
+  - interval: 10s
+    then:
+      - lambda: |-
+          static uint8_t ticks = 0;
+          ticks++;
+          const bool visible = lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today);
+          if (!id(today_loaded) || (visible && ticks % 6 == 0) || ticks >= 30) {
+            if (ticks >= 30) ticks = 0;
+            id(today_load).execute();
+          }
+
+script:
+  # Rain radar on the weather card: fetched only while it is showing, at most every 5 minutes or on a theme change.
+  - id: refresh_radar_if_stale
+    then:
+      - if:
+          condition:
+            lambda: |-
+              const uint32_t refresh_ms = 5 * 60 * 1000;
+              return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today) &&
+                     lv_obj_has_state(id(today_radar_btn), LV_STATE_CHECKED) &&
+                     (id(radar_updated_at) == 0 || millis() - id(radar_updated_at) >= refresh_ms ||
+                      id(radar_dark) != theme_palette::is_dark());
+          then:
+            - lambda: |-
+                id(radar_dark) = theme_palette::is_dark();
+                async_image::fetch(async_image::Slot::RADAR, id(radar_dark) ? "${companion_url}/api/radar.jpg?theme=dark"
+                                                                            : "${companion_url}/api/radar.jpg?theme=light");
+
+  - id: today_toggle_radar
+    then:
+      - lambda: |-
+          const bool radar = lv_obj_has_state(id(today_radar_btn), LV_STATE_CHECKED);
+          lv_obj_set_hidden(id(today_radar_panel), !radar);
+          lv_obj_set_hidden(id(today_wx_forecast), radar);
+      - script.execute: refresh_radar_if_stale
+
+  - id: today_load
+    then:
+      - lambda: 'async_http::fetch(async_http::Slot::TODAY, "${companion_url}/api/today", 16384);'
+
+  # After a change made from the panel, skip the companion's short cache so the page shows Home Assistant's state.
+  - id: today_refresh_soon
+    mode: restart
+    then:
+      - delay: 1500ms
+      - lambda: 'async_http::fetch(async_http::Slot::TODAY, "${companion_url}/api/today?force=true", 16384);'
+
+  - id: today_todo_set
+    parameters:
+      entity: string
+      uid: string
+      done: bool
+    then:
+      - homeassistant.action:
+          action: todo.update_item
+          data:
+            entity_id: !lambda "return entity;"
+            item: !lambda "return uid;"
+            status: !lambda 'return done ? std::string("completed") : std::string("needs_action");'
+      - script.execute: today_refresh_soon
+
+  - id: today_notif_dismiss
+    parameters:
+      nid: string
+    then:
+      - homeassistant.action:
+          action: persistent_notification.dismiss
+          data:
+            notification_id: !lambda "return nid;"
+      - script.execute: today_refresh_soon
