@@ -1,0 +1,237 @@
+# Connection details popover (opened from the top-bar status pill). Tap backdrop or X to dismiss.
+# Refresh re-checks the companion and re-fetches every page's companion data.
+obj:
+  id: conn_scrim
+  x: 0
+  y: 0
+  width: 1280
+  height: 800
+  radius: 0
+  bg_color: ${ui_scrim}
+  bg_opa: 35%
+  hidden: true
+  scrollable: false
+  on_click:
+    - script.execute: close_conn_info
+  widgets:
+    - obj:
+        styles: style_material_dialog
+        align: TOP_RIGHT
+        x: -36
+        y: 82
+        width: 500
+        height: SIZE_CONTENT
+        radius: 34
+        pad_all: 24
+        clickable: true
+        scrollable: false
+        layout:
+          type: FLEX
+          flex_flow: COLUMN
+          pad_row: 14
+        widgets:
+          # Header: title + Check + Close
+          - obj:
+              width: 100%
+              height: 44
+              bg_opa: TRANSP
+              scrollable: false
+              layout:
+                type: FLEX
+                flex_flow: ROW
+                flex_align_main: SPACE_BETWEEN
+                flex_align_cross: CENTER
+              widgets:
+                - label:
+                    text: "Connections"
+                    text_font: font_md
+                - obj:
+                    width: SIZE_CONTENT
+                    height: 42
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout:
+                      type: FLEX
+                      flex_flow: ROW
+                      flex_align_cross: CENTER
+                      pad_column: 10
+                    widgets:
+                      - button:
+                          width: 100
+                          height: 42
+                          radius: 21
+                          bg_color: ${ui_inset}
+                          bg_opa: COVER
+                          pressed:
+                            bg_color: ${ui_pressed}
+                          on_click:
+                            - script.execute: refresh_all_data
+                          widgets:
+                            - label:
+                                id: conn_refresh_lbl
+                                text: "Refresh"
+                                text_font: font_caption
+                                text_color: ${ui_ink}
+                                align: CENTER
+                      - button:
+                          width: 42
+                          height: 42
+                          radius: 21
+                          bg_color: ${ui_inset}
+                          bg_opa: COVER
+                          pressed:
+                            bg_color: ${ui_pressed}
+                          on_click:
+                            - script.execute: close_conn_info
+                          widgets:
+                            - label:
+                                text: "\uE5CD"
+                                text_font: font_material_icons
+                                text_color: ${ui_muted}
+                                align: CENTER
+
+          # Wi-Fi row
+          - obj:
+              styles: style_material_inset
+              width: 100%
+              height: SIZE_CONTENT
+              radius: 24
+              pad_top: 14
+              pad_bottom: 14
+              pad_left: 16
+              pad_right: 18
+              scrollable: false
+              layout: &connection_row
+                type: FLEX
+                flex_flow: ROW
+                flex_align_cross: CENTER
+                pad_column: 14
+              widgets:
+                - obj:
+                    id: conn_wifi_badge
+                    width: 48
+                    height: 48
+                    radius: 24
+                    bg_color: ${ui_sage}
+                    bg_opa: COVER
+                    scrollable: false
+                    widgets:
+                      - label:
+                          id: conn_wifi_icon
+                          text: "\uE63E"
+                          text_font: font_material_icons
+                          text_color: ${ui_success}
+                          align: CENTER
+                - obj:
+                    width: 356
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: &connection_details
+                      type: FLEX
+                      flex_flow: COLUMN
+                      pad_row: 3
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          scrollable: false
+                          layout: &connection_heading
+                            type: FLEX
+                            flex_flow: ROW
+                            flex_align_main: SPACE_BETWEEN
+                            flex_align_cross: CENTER
+                          widgets:
+                            - label: { text: "Wi-Fi", text_font: font_sm }
+                            - label:
+                                id: conn_wifi_state
+                                text: "Checking…"
+                                text_font: font_caption
+                                text_color: ${ui_muted}
+                      - label:
+                          id: conn_wifi_detail
+                          text: "--"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                          long_mode: DOT
+                          width: 100%
+                      - label:
+                          id: conn_wifi_signal
+                          text: "-- dBm"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                          long_mode: DOT
+                          width: 100%
+
+          # Home Assistant row
+          - obj:
+              styles: style_material_inset
+              width: 100%
+              height: SIZE_CONTENT
+              radius: 24
+              pad_top: 14
+              pad_bottom: 14
+              pad_left: 16
+              pad_right: 18
+              scrollable: false
+              layout: *connection_row
+              widgets:
+                - obj:
+                    id: conn_ha_badge
+                    width: 48
+                    height: 48
+                    radius: 24
+                    bg_color: ${ui_sage}
+                    bg_opa: COVER
+                    scrollable: false
+                    widgets:
+                      - label:
+                          id: conn_ha_icon
+                          text: "\uE88A"
+                          text_font: font_material_icons
+                          text_color: ${ui_success}
+                          align: CENTER
+                - obj:
+                    width: 356
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: *connection_details
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: SIZE_CONTENT
+                          bg_opa: TRANSP
+                          scrollable: false
+                          layout: *connection_heading
+                          widgets:
+                            - label: { text: "Home Assistant", text_font: font_sm }
+                            - label:
+                                id: conn_ha_state
+                                text: "Checking…"
+                                text_font: font_caption
+                                text_color: ${ui_muted}
+                      - label:
+                          id: conn_ha_detail
+                          text: "Native API · Encrypted"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                          long_mode: DOT
+                          width: 100%
+                      - label:
+                          id: conn_ha_sub
+                          text: "--"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                          long_mode: DOT
+                          width: 100%
+                      # The companion runs as an HA add-on, so it is a line here rather than its own row.
+                      - label:
+                          id: conn_comp_sub
+                          text: "Companion add-on  ·  checking…"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                          long_mode: DOT
+                          width: 100%
+

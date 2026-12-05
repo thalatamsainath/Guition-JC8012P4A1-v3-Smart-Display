@@ -1,0 +1,229 @@
+# Onboard ES8311 Audio Codec + NS4150B Speaker Amp + Local Assist Voice Satellite
+# Shows voice-assistant status in the dashboard overlay.
+
+audio_dac:
+  - platform: es8311
+    id: es8311_dac
+    i2c_id: bus_a
+    address: 0x18
+    bits_per_sample: 16bit
+    sample_rate: 16000
+    # In ESPHome's es8311 driver, use_microphone: true sets REG14 BIT(6) (DMIC_ON = digital PDM mic).
+    # JC8012P4A1 uses an analog mic wired to MIC1P/MIC1N, which requires use_microphone: false (REG14 = 0x1A).
+    use_microphone: false
+    mic_gain: 30DB
+
+i2s_audio:
+  - id: i2s_bus
+    i2s_lrclk_pin: GPIO10
+    i2s_bclk_pin: GPIO12
+    i2s_mclk_pin: GPIO13
+
+speaker:
+  - platform: i2s_audio
+    id: panel_speaker
+    i2s_audio_id: i2s_bus
+    i2s_dout_pin: GPIO9
+    dac_type: external
+    audio_dac: es8311_dac
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    channel: mono
+
+microphone:
+  - platform: i2s_audio
+    id: panel_microphone
+    i2s_audio_id: i2s_bus
+    i2s_din_pin: GPIO11
+    adc_type: external
+    channel: left
+    # The ES8311's mic signal carries a DC bias; cloud speech-to-text copes, the on-device wake word model doesn't.
+    correct_dc_offset: true
+    sample_rate: 16000
+    bits_per_sample: 16bit
+
+switch:
+  - platform: gpio
+    id: speaker_amp_enable
+    name: "Speaker Amplifier"
+    pin: GPIO20
+    restore_mode: ALWAYS_ON
+
+  - platform: template
+    id: mic_mute_switch
+    name: "Mute Microphone"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - micro_wake_word.stop:
+      - voice_assistant.stop:
+      - lvgl.obj.update:
+          id: assist_btn
+          bg_color: ${ui_peach_soft}
+      - lvgl.label.update:
+          id: topbar_mic_icon
+          text: "\uE02B"
+          text_color: ${ui_error}
+    on_turn_off:
+      - micro_wake_word.start:
+      - lvgl.obj.update:
+          id: assist_btn
+          bg_color: ${ui_card}
+      - lvgl.label.update:
+          id: topbar_mic_icon
+          text: "\uE029"
+          text_color: ${ui_accent_ink}
+
+# Whether on-device "Okay Nabu" detection is running (diagnostic, shown in Home Assistant).
+text_sensor:
+  - platform: template
+    id: wake_word_sensor
+    name: "Wake Word Detection"
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      std::string out = id(mic_mute_switch).state ? "Muted" : (id(mww).is_running() ? "Listening" : "Stopped");
+      // Home Assistant picks which wake word models are active (Settings > the device > Wake word).
+      for (auto *model : id(mww).get_wake_words())
+        out += " · " + model->get_wake_word() + (model->is_enabled() ? " on" : " off");
+      return out;
+
+media_player:
+  - platform: speaker
+    id: panel_media_player
+    name: "Panel Speaker"
+    announcement_pipeline:
+      speaker: panel_speaker
+      num_channels: 1
+
+micro_wake_word:
+  id: mww
+  microphone:
+    microphone: panel_microphone
+    gain_factor: 1
+  models:
+    - model: okay_nabu
+  # Wake word detection stops after each "Okay Nabu" (ESPHome's default); voice_assistant on_end restarts it.
+  on_wake_word_detected:
+    - logger.log: {format: "Wake word detected: %s", args: ["wake_word.c_str()"], level: INFO}
+    - voice_assistant.start:
+        wake_word: !lambda 'return wake_word;'
+
+voice_assistant:
+  id: va
+  microphone: panel_microphone
+  # Replies play through the media player that owns the speaker (sharing the speaker directly clashes with it).
+  media_player: panel_media_player
+  micro_wake_word: mww
+  use_wake_word: false
+  # Start listening for the wake word once Home Assistant is connected. (The mute switch's restore at boot runs
+  # before micro_wake_word is set up, so its start there is refused and never retried.)
+  on_client_connected:
+    - if:
+        condition:
+          switch.is_off: mic_mute_switch
+        then:
+          - micro_wake_word.start:
+          - logger.log: {format: "Wake word detection started", level: INFO}
+  on_client_disconnected:
+    - micro_wake_word.stop:
+  noise_suppression_level: 2
+  auto_gain: 31dBFS
+  volume_multiplier: 2.0
+  on_listening:
+    - script.stop: hide_assist_pill
+    - script.execute: panel_touch_wake
+    - lvgl.widget.update:
+        id: assist_btn
+        bg_color: ${ui_peach}
+    - lvgl.label.update:
+        id: topbar_mic_icon
+        text_color: ${ui_ink}
+    - lvgl.obj.update:
+        id: assist_pill
+        hidden: false
+        border_color: ${ui_peach}
+    - lvgl.label.update:
+        id: assist_pill_status
+        text: "Listening..."
+        text_color: ${ui_accent_ink}
+    - lvgl.label.update:
+        id: assist_pill_text
+        text: ""
+  on_stt_end:
+    - lvgl.obj.update:
+        id: assist_pill
+        border_color: ${ui_lavender_deep}
+    - lvgl.label.update:
+        id: assist_pill_status
+        text: "Thinking..."
+        text_color: ${ui_lavender_deep}
+    - lvgl.label.update:
+        id: assist_pill_text
+        text: !lambda 'return x;'
+  on_tts_start:
+    - lvgl.obj.update:
+        id: assist_pill
+        border_color: ${ui_success}
+    - lvgl.label.update:
+        id: assist_pill_status
+        text: "Assist"
+        text_color: ${ui_success}
+    - lvgl.label.update:
+        id: assist_pill_text
+        text: !lambda 'return x;'
+  on_end:
+    - script.execute: sync_assist_button
+    # Listen for the wake word again (unless muted) once the conversation is over.
+    - wait_until:
+        not: voice_assistant.is_running
+    - if:
+        condition:
+          switch.is_off: mic_mute_switch
+        then:
+          - micro_wake_word.start:
+    - script.execute:
+        id: hide_assist_pill
+        delay_ms: 4000
+  on_error:
+    - script.execute: sync_assist_button
+    - lvgl.obj.update:
+        id: assist_pill
+        border_color: ${ui_error}
+    - lvgl.label.update:
+        id: assist_pill_status
+        text: "Couldn't hear that"
+        text_color: ${ui_error}
+    - lvgl.label.update:
+        id: assist_pill_text
+        text: !lambda 'return message;'
+    - wait_until:
+        not: voice_assistant.is_running
+    - if:
+        condition:
+          switch.is_off: mic_mute_switch
+        then:
+          - micro_wake_word.start:
+    - script.execute:
+        id: hide_assist_pill
+        delay_ms: 3000
+
+script:
+  - id: sync_assist_button
+    then:
+      - lambda: |-
+          const bool muted = id(mic_mute_switch).state;
+          lv_obj_set_style_bg_color(id(assist_btn), lv_color_hex(muted ? ${ui_peach_soft} : ${ui_card}), 0);
+          lv_label_set_text(id(topbar_mic_icon), muted ? "\uE02B" : "\uE029");
+          lv_obj_set_style_text_color(id(topbar_mic_icon), lv_color_hex(muted ? ${ui_error} : ${ui_accent_ink}), 0);
+
+  # Restartable hide timer so a back-to-back voice request cancels any pending hide from the previous turn.
+  - id: hide_assist_pill
+    mode: restart
+    parameters:
+      delay_ms: int
+    then:
+      - delay: !lambda 'return static_cast<uint32_t>(delay_ms);'
+      - lvgl.obj.update:
+          id: assist_pill
+          hidden: true

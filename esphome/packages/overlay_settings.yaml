@@ -1,0 +1,2040 @@
+# Panel Settings dialog: side menu + one section at a time (logic in panel_settings.yaml).
+# Sections: 0 Display, 1 Appearance, 2 Audio & cam, 5 Network, 6 Thread, 3 System, 4 Advanced (memory, storage, render
+# tuning). Content area is 776 x 544.
+obj:
+  id: settings_scrim
+  x: 0
+  y: 0
+  width: 1280
+  height: 800
+  radius: 0
+  bg_color: ${ui_scrim}
+  bg_opa: 40%
+  hidden: true
+  scrollable: false
+  on_click:
+    - script.execute: close_settings
+  widgets:
+    - obj:
+        styles: style_material_dialog
+        align: CENTER
+        width: 1080
+        height: 688
+        radius: 44
+        pad_all: 32
+        scrollable: false
+        widgets:
+          # Header
+          - obj:
+              x: 0
+              y: 0
+              width: 100%
+              height: 56
+              bg_opa: TRANSP
+              scrollable: false
+              widgets:
+                - obj:
+                    align: LEFT_MID
+                    width: 48
+                    height: 48
+                    radius: 24
+                    bg_color: ${ui_peach_soft}
+                    bg_opa: COVER
+                    clickable: false
+                    scrollable: false
+                    widgets:
+                      - label:
+                          text: "\uE8B8"
+                          text_font: font_material_icons
+                          text_color: ${ui_accent_ink}
+                          align: CENTER
+                - obj:
+                    x: 62
+                    align: LEFT_MID
+                    width: SIZE_CONTENT
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    clickable: false
+                    scrollable: false
+                    layout:
+                      type: FLEX
+                      flex_flow: COLUMN
+                      pad_row: 0
+                    widgets:
+                      - label:
+                          text: "Settings"
+                          text_font: font_lg
+                      - label:
+                          text: "Guition JC8012P4A1 · ESP32-P4"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                - button:
+                    styles: style_prominent_btn
+                    align: RIGHT_MID
+                    width: 124
+                    height: 52
+                    pressed:
+                      bg_color: ${ui_peach_pressed}
+                    on_click:
+                      - script.execute: close_settings
+                    widgets:
+                      - label:
+                          text: "Done"
+                          text_font: font_md
+                          align: CENTER
+
+          # ---------- Side menu ----------
+          - obj:
+              x: 0
+              y: 80
+              width: 216
+              height: 544
+              bg_opa: TRANSP
+              scrollable: false
+              layout:
+                type: FLEX
+                flex_flow: COLUMN
+                pad_row: 6
+              widgets:
+                - button:
+                    id: set_nav_0
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 0 }
+                    widgets:
+                      - label: { id: set_nav_i0, text: "\uE518", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l0, text: "Display", text_font: font_md, align: LEFT_MID, x: 40 }
+                - button:
+                    id: set_nav_1
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 1 }
+                    widgets:
+                      - label: { id: set_nav_i1, text: "\uE40A", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l1, text: "Appearance", text_font: font_md, align: LEFT_MID, x: 40 }
+                - button:
+                    id: set_nav_2
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 2 }
+                    widgets:
+                      - label: { id: set_nav_i2, text: "\uE050", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l2, text: "Audio & cam", text_font: font_md, align: LEFT_MID, x: 40 }
+                - button:
+                    id: set_nav_5
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 5 }
+                    widgets:
+                      - label: { id: set_nav_i5, text: "\uE63E", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l5, text: "Network", text_font: font_md, align: LEFT_MID, x: 40 }
+                - button:
+                    id: set_nav_6
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 6 }
+                    widgets:
+                      - label: { id: set_nav_i6, text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l6, text: "Thread", text_font: font_md, align: LEFT_MID, x: 40 }
+                - button:
+                    id: set_nav_3
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 3 }
+                    widgets:
+                      - label: { id: set_nav_i3, text: "\uE88E", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l3, text: "System", text_font: font_md, align: LEFT_MID, x: 40 }
+                - button:
+                    id: set_nav_4
+                    styles: style_nav_btn
+                    width: 100%
+                    height: 56
+                    checked: { styles: style_nav_btn_active }
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - script.execute: { id: settings_show_section, idx: 4 }
+                    widgets:
+                      - label: { id: set_nav_i4, text: "\uE429", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_l4, text: "Advanced", text_font: font_md, align: LEFT_MID, x: 40 }
+                - obj:
+                    width: 100%
+                    flex_grow: 1
+                    bg_opa: TRANSP
+                    clickable: false
+                    scrollable: false
+                - label:
+                    id: set_nav_fw
+                    text: "Firmware"
+                    text_font: font_caption
+                    text_color: ${ui_muted}
+                    width: 100%
+                    long_mode: DOT
+                    pad_left: 18
+                    pad_bottom: 4
+
+          # ================= 0. DISPLAY =================
+          - obj:
+              id: set_sec_0
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              scrollable: false
+              layout:
+                type: FLEX
+                flex_flow: COLUMN
+                pad_row: 16
+              widgets:
+                # Brightness
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 120
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE518", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                      - label: { text: "Brightness", text_font: font_md, x: 38, y: 2 }
+                      - label: { id: set_bright_val, text: "80%", text_font: font_lg, align: TOP_RIGHT, y: -8 }
+                      - slider:
+                          id: set_bright_slider
+                          x: 0
+                          y: 40
+                          width: 100%
+                          height: 40
+                          radius: 20
+                          min_value: 10
+                          max_value: 100
+                          value: 80
+                          indicator: { radius: 20 }
+                          knob: { styles: style_pill_slider_knob }
+                          on_value:
+                            - script.execute:
+                                id: set_panel_brightness
+                                pct: !lambda 'return (int) x;'
+                          on_release:
+                            - script.execute: commit_panel_brightness
+                - obj:
+                    width: 100%
+                    height: 200
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout:
+                      type: FLEX
+                      flex_flow: ROW
+                      pad_column: 16
+                    widgets:
+                      # Auto-dim
+                      - obj:
+                          styles: style_set_card
+                          width: 380
+                          height: 100%
+                          scrollable: false
+                          widgets:
+                            - label: { text: "\uE1AE", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                            - label: { text: "When idle", text_font: font_md, x: 34, y: 2 }
+                            - obj:
+                                styles: style_seg_track
+                                align: TOP_RIGHT
+                                y: -2
+                                width: 144
+                                height: 36
+                                radius: 18
+                                pad_all: 3
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: ROW, pad_column: 2 }
+                                widgets:
+                                  - button:
+                                      id: set_dimact_0
+                                      styles: style_seg_btn
+                                      width: 68
+                                      height: 30
+                                      radius: 15
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: autodim_action_select, index: 0 }
+                                      widgets:
+                                        - label: { text: "Dim", text_font: font_caption, align: CENTER }
+                                  - button:
+                                      id: set_dimact_1
+                                      styles: style_seg_btn
+                                      width: 68
+                                      height: 30
+                                      radius: 15
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: autodim_action_select, index: 1 }
+                                      widgets:
+                                        - label: { text: "Clock", text_font: font_caption, align: CENTER }
+                            - obj:
+                                styles: style_seg_track
+                                x: 0
+                                y: 42
+                                width: 100%
+                                height: 52
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: ROW, pad_column: 4 }
+                                widgets:
+                                  - button:
+                                      id: set_dim_0
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: autodim_select, index: 0 }
+                                      widgets:
+                                        - label: { text: "Off", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      id: set_dim_1
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: autodim_select, index: 1 }
+                                      widgets:
+                                        - label: { text: "2m", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      id: set_dim_2
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: autodim_select, index: 2 }
+                                      widgets:
+                                        - label: { text: "5m", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      id: set_dim_3
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: autodim_select, index: 3 }
+                                      widgets:
+                                        - label: { text: "15m", text_font: font_sm, align: CENTER }
+                            - label: { text: "Dim to", text_font: font_sm, text_color: "${ui_muted}", x: 0, y: 104 }
+                            - label: { id: set_dimlvl_val, text: "15%", text_font: font_sm, align: TOP_RIGHT, y: 104 }
+                            - slider:
+                                id: set_dimlvl_slider
+                                x: 0
+                                y: 134
+                                width: 100%
+                                height: 26
+                                radius: 13
+                                min_value: 10
+                                max_value: 50
+                                value: 15
+                                indicator: { radius: 13 }
+                                knob: { styles: style_pill_slider_knob }
+                                on_value:
+                                  - lvgl.label.update:
+                                      id: set_dimlvl_val
+                                      text: !lambda 'return str_sprintf("%d%%", ((int) x + 2) / 5 * 5);'
+                                on_release:
+                                  - number.set:
+                                      id: dim_level_number
+                                      value: !lambda 'return ((int) x + 2) / 5 * 5;'
+                      # Return to Today (first page). HA select keeps its "Return to Home" name/entity id.
+                      - obj:
+                          styles: style_set_card
+                          width: 380
+                          height: 100%
+                          scrollable: false
+                          widgets:
+                            - label: { text: "\uE878", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                            - label: { text: "Return to Today", text_font: font_md, x: 38, y: 2 }
+                            - label: { text: "After the panel is left untouched", text_font: font_caption, text_color: "${ui_muted}", x: 38, y: 34 }
+                            - obj:
+                                styles: style_seg_track
+                                x: 0
+                                y: 108
+                                width: 100%
+                                height: 52
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: ROW, pad_column: 4 }
+                                widgets:
+                                  - button:
+                                      id: set_home_0
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: return_home_select, index: 0 }
+                                      widgets:
+                                        - label: { text: "Never", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      id: set_home_1
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: return_home_select, index: 1 }
+                                      widgets:
+                                        - label: { text: "2m", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      id: set_home_2
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: return_home_select, index: 2 }
+                                      widgets:
+                                        - label: { text: "5m", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      id: set_home_3
+                                      styles: style_seg_btn
+                                      width: 80
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      on_click:
+                                        - select.set_index: { id: return_home_select, index: 3 }
+                                      widgets:
+                                        - label: { text: "10m", text_font: font_sm, align: CENTER }
+                # Night mode: window, idle action and dark theme at night.
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 192
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uEF44", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 10 }
+                      - label: { text: "Night mode", text_font: font_md, x: 38, y: 8 }
+                      - button:
+                          x: 200
+                          y: 0
+                          width: 96
+                          height: 44
+                          bg_color: ${ui_card}
+                          on_short_click:
+                            - script.execute: { id: night_time_step, end: false, delta: 30 }
+                          on_long_press:
+                            - script.execute: { id: night_time_step, end: false, delta: -30 }
+                          widgets:
+                            - label: { id: set_night_start_l, text: "22:30", text_font: font_md, align: CENTER }
+                      - label: { text: "\uE5C8", text_font: font_material_icons, text_color: "${ui_muted}", x: 306, y: 10 }
+                      - button:
+                          x: 340
+                          y: 0
+                          width: 96
+                          height: 44
+                          bg_color: ${ui_card}
+                          on_short_click:
+                            - script.execute: { id: night_time_step, end: true, delta: 30 }
+                          on_long_press:
+                            - script.execute: { id: night_time_step, end: true, delta: -30 }
+                          widgets:
+                            - label: { id: set_night_end_l, text: "07:00", text_font: font_md, align: CENTER }
+                      - label: { text: "Tap +30 min · hold −30", text_font: font_caption, text_color: "${ui_muted}", x: 452, y: 13 }
+                      - switch:
+                          id: set_night_sw
+                          align: TOP_RIGHT
+                          y: 2
+                          width: 68
+                          height: 40
+                          on_value:
+                            - lambda: 'if (x) id(night_mode_switch).turn_on(); else id(night_mode_switch).turn_off();'
+                      # Left: what happens when idle at night
+                      - label: { text: "When idle at night", text_font: font_caption, text_color: "${ui_muted}", x: 0, y: 66 }
+                      - obj:
+                          styles: style_seg_track
+                          x: 0
+                          y: 92
+                          width: 340
+                          height: 52
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: ROW, pad_column: 4 }
+                          widgets:
+                            - button:
+                                id: set_nact_0
+                                styles: style_seg_btn
+                                width: 108
+                                height: 44
+                                checked: { styles: style_tab_active }
+                                on_click:
+                                  - select.set_index: { id: night_action_select, index: 0 }
+                                widgets:
+                                  - label: { text: "Dim 10%", text_font: font_sm, align: CENTER }
+                            - button:
+                                id: set_nact_2
+                                styles: style_seg_btn
+                                width: 108
+                                height: 44
+                                checked: { styles: style_tab_active }
+                                on_click:
+                                  - select.set_index: { id: night_action_select, index: 2 }
+                                widgets:
+                                  - label: { text: "Clock", text_font: font_sm, align: CENTER }
+                            - button:
+                                id: set_nact_1
+                                styles: style_seg_btn
+                                width: 108
+                                height: 44
+                                checked: { styles: style_tab_active }
+                                on_click:
+                                  - select.set_index: { id: night_action_select, index: 1 }
+                                widgets:
+                                  - label: { text: "Off", text_font: font_sm, align: CENTER }
+                      # Right: dark theme toggle, level with the idle-action control
+                      - label: { text: "Dark theme at night", text_font: font_sm, x: 372, y: 108 }
+                      - switch:
+                          id: set_ndark_sw
+                          align: TOP_RIGHT
+                          y: 98
+                          width: 68
+                          height: 40
+                          on_value:
+                            - lambda: 'if (x) id(night_dark_switch).turn_on(); else id(night_dark_switch).turn_off();'
+
+          # ================= 1. APPEARANCE =================
+          - obj:
+              id: set_sec_1
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              hidden: true
+              scrollable: false
+              layout:
+                type: FLEX
+                flex_flow: COLUMN
+                pad_row: 16
+              widgets:
+                # Theme. Tile previews use fixed (never remapped) colours so they always show the real look.
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 250
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uEB37", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                      - label: { text: "Theme", text_font: font_md, x: 38, y: 2 }
+                      - obj:
+                          x: 0
+                          y: 44
+                          width: 100%
+                          height: 166
+                          bg_opa: TRANSP
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: ROW, pad_column: 14 }
+                          widgets:
+                            - button:
+                                id: set_theme_0
+                                width: 233
+                                height: 166
+                                radius: 22
+                                pad_all: 10
+                                bg_color: ${ui_card}
+                                border_width: 2
+                                border_color: ${ui_hairline}
+                                checked: { bg_color: "${ui_card}", border_width: 3, border_color: "${ui_accent_ink}" }
+                                on_click:
+                                  - select.set_index: { id: ui_theme_select, index: 0 }
+                                widgets:
+                                  - obj:
+                                      x: 0
+                                      y: 0
+                                      width: 100%
+                                      height: 86
+                                      radius: 14
+                                      bg_color: 0xEEEAE1
+                                      bg_opa: COVER
+                                      clickable: false
+                                      scrollable: false
+                                      widgets:
+                                        - obj: { x: 12, y: 12, width: 120, height: 36, radius: 10, bg_color: 0xFEFEFE, bg_opa: COVER, clickable: false }
+                                        - obj: { x: 12, y: 58, width: 76, height: 16, radius: 8, bg_color: "${ui_peach}", bg_opa: COVER, clickable: false }
+                                  - label: { id: set_theme_r0, text: "\uE836", text_font: font_material_icons, text_color: "${ui_muted}", x: 2, y: 104 }
+                                  - label: { text: "Light", text_font: font_md, x: 36, y: 96 }
+                                  - label: { text: "Always light", text_font: font_caption, text_color: "${ui_muted}", x: 36, y: 124 }
+                            - button:
+                                id: set_theme_1
+                                width: 233
+                                height: 166
+                                radius: 22
+                                pad_all: 10
+                                bg_color: ${ui_card}
+                                border_width: 2
+                                border_color: ${ui_hairline}
+                                checked: { bg_color: "${ui_card}", border_width: 3, border_color: "${ui_accent_ink}" }
+                                on_click:
+                                  - select.set_index: { id: ui_theme_select, index: 1 }
+                                widgets:
+                                  - obj:
+                                      x: 0
+                                      y: 0
+                                      width: 100%
+                                      height: 86
+                                      radius: 14
+                                      bg_color: 0x1C1A18
+                                      bg_opa: COVER
+                                      clickable: false
+                                      scrollable: false
+                                      widgets:
+                                        - obj: { x: 12, y: 12, width: 120, height: 36, radius: 10, bg_color: 0x312D2A, bg_opa: COVER, clickable: false }
+                                        - obj: { x: 12, y: 58, width: 76, height: 16, radius: 8, bg_color: "${ui_peach}", bg_opa: COVER, clickable: false }
+                                  - label: { id: set_theme_r1, text: "\uE836", text_font: font_material_icons, text_color: "${ui_muted}", x: 2, y: 104 }
+                                  - label: { text: "Dark", text_font: font_md, x: 36, y: 96 }
+                                  - label: { text: "Always dark", text_font: font_caption, text_color: "${ui_muted}", x: 36, y: 124 }
+                            - button:
+                                id: set_theme_2
+                                width: 233
+                                height: 166
+                                radius: 22
+                                pad_all: 10
+                                bg_color: ${ui_card}
+                                border_width: 2
+                                border_color: ${ui_hairline}
+                                checked: { bg_color: "${ui_card}", border_width: 3, border_color: "${ui_accent_ink}" }
+                                on_click:
+                                  - select.set_index: { id: ui_theme_select, index: 2 }
+                                widgets:
+                                  - obj:
+                                      x: 0
+                                      y: 0
+                                      width: 100%
+                                      height: 86
+                                      radius: 14
+                                      bg_color: 0x1C1A18
+                                      bg_opa: COVER
+                                      clickable: false
+                                      scrollable: false
+                                      widgets:
+                                        # Light left half drawn from two shapes: no clip_corner, which renders
+                                        # the children through an extra off-screen layer.
+                                        - obj: { x: 0, y: 0, width: 106, height: 86, radius: 14, bg_color: 0xEEEAE1, bg_opa: COVER, clickable: false }
+                                        - obj: { x: 80, y: 0, width: 26, height: 86, radius: 0, bg_color: 0xEEEAE1, bg_opa: COVER, clickable: false }
+                                        - obj: { x: 12, y: 12, width: 120, height: 36, radius: 10, bg_color: 0xB9B2A9, bg_opa: COVER, clickable: false }
+                                        - obj: { x: 12, y: 58, width: 76, height: 16, radius: 8, bg_color: "${ui_peach}", bg_opa: COVER, clickable: false }
+                                  - label: { id: set_theme_r2, text: "\uE836", text_font: font_material_icons, text_color: "${ui_muted}", x: 2, y: 104 }
+                                  - label: { text: "Auto", text_font: font_md, x: 36, y: 96 }
+                                  - label: { text: "Dark from sunset", text_font: font_caption, text_color: "${ui_muted}", x: 36, y: 124 }
+                # Accent colour. Swatches use fixed colours (one step off the palette) so they never remap.
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 170
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE40A", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                      - label: { text: "Accent colour", text_font: font_md, x: 38, y: 2 }
+                      - label: { id: set_accent_name, text: "Peach", text_font: font_sm, align: TOP_RIGHT, y: 4 }
+                      - obj:
+                          x: 0
+                          y: 38
+                          width: 100%
+                          height: 92
+                          bg_opa: TRANSP
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: ROW, flex_align_main: SPACE_EVENLY, flex_align_cross: CENTER, flex_align_track: CENTER }
+                          widgets:
+                            - button:
+                                id: set_acc_0
+                                width: 64
+                                height: 64
+                                radius: 32
+                                bg_color: 0xFFB7B3
+                                outline_width: 3
+                                outline_pad: 4
+                                outline_opa: TRANSP
+                                outline_color: ${ui_ink}
+                                checked: { bg_color: 0xFFB7B3, outline_opa: COVER }
+                                on_click:
+                                  - select.set_index: { id: ui_accent_select, index: 0 }
+                                widgets:
+                                  - label: { id: set_acc_c0, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
+                            - button:
+                                id: set_acc_1
+                                width: 64
+                                height: 64
+                                radius: 32
+                                bg_color: 0xB3D1AF
+                                outline_width: 3
+                                outline_pad: 4
+                                outline_opa: TRANSP
+                                outline_color: ${ui_ink}
+                                checked: { bg_color: 0xB3D1AF, outline_opa: COVER }
+                                on_click:
+                                  - select.set_index: { id: ui_accent_select, index: 1 }
+                                widgets:
+                                  - label: { id: set_acc_c1, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
+                            - button:
+                                id: set_acc_2
+                                width: 64
+                                height: 64
+                                radius: 32
+                                bg_color: 0xC8BFEB
+                                outline_width: 3
+                                outline_pad: 4
+                                outline_opa: TRANSP
+                                outline_color: ${ui_ink}
+                                checked: { bg_color: 0xC8BFEB, outline_opa: COVER }
+                                on_click:
+                                  - select.set_index: { id: ui_accent_select, index: 2 }
+                                widgets:
+                                  - label: { id: set_acc_c2, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
+                            - button:
+                                id: set_acc_3
+                                width: 64
+                                height: 64
+                                radius: 32
+                                bg_color: 0xA9CBF0
+                                outline_width: 3
+                                outline_pad: 4
+                                outline_opa: TRANSP
+                                outline_color: ${ui_ink}
+                                checked: { bg_color: 0xA9CBF0, outline_opa: COVER }
+                                on_click:
+                                  - select.set_index: { id: ui_accent_select, index: 3 }
+                                widgets:
+                                  - label: { id: set_acc_c3, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
+                            - button:
+                                id: set_acc_4
+                                width: 64
+                                height: 64
+                                radius: 32
+                                bg_color: 0xF5CE8D
+                                outline_width: 3
+                                outline_pad: 4
+                                outline_opa: TRANSP
+                                outline_color: ${ui_ink}
+                                checked: { bg_color: 0xF5CE8D, outline_opa: COVER }
+                                on_click:
+                                  - select.set_index: { id: ui_accent_select, index: 4 }
+                                widgets:
+                                  - label: { id: set_acc_c4, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
+                # Idle clock (Nightstand) flip panels: dark with light digits, or white with dark digits.
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 80
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE8B5", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { text: "Idle clock panels", text_font: font_md, align: LEFT_MID, x: 38, y: -11 }
+                      - label: { text: "Theme, accent and this are also Home Assistant selects", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 38, y: 14 }
+                      - obj:
+                          styles: style_seg_track
+                          align: RIGHT_MID
+                          width: 236
+                          height: 52
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: ROW, pad_column: 4 }
+                          widgets:
+                            - button:
+                                id: set_nsc_0
+                                styles: style_seg_btn
+                                width: 112
+                                height: 44
+                                checked: { styles: style_tab_active }
+                                on_click:
+                                  - select.set_index: { id: ns_clock_style_select, index: 0 }
+                                widgets:
+                                  - label: { text: "Dark", text_font: font_sm, align: CENTER }
+                            - button:
+                                id: set_nsc_1
+                                styles: style_seg_btn
+                                width: 112
+                                height: 44
+                                checked: { styles: style_tab_active }
+                                on_click:
+                                  - select.set_index: { id: ns_clock_style_select, index: 1 }
+                                widgets:
+                                  - label: { text: "Light", text_font: font_sm, align: CENTER }
+
+          # ================= 2. SOUND & VOICE =================
+          - obj:
+              id: set_sec_2
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              hidden: true
+              scrollable: false
+              layout:
+                type: FLEX
+                flex_flow: COLUMN
+                pad_row: 16
+              widgets:
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 136
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE050", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                      - label: { text: "Voice reply volume", text_font: font_md, x: 38, y: 2 }
+                      - label: { id: set_vol_val, text: "80%", text_font: font_lg, align: TOP_RIGHT, y: -6 }
+                      - slider:
+                          id: set_vol_slider
+                          x: 0
+                          y: 52
+                          width: 100%
+                          height: 44
+                          radius: 22
+                          min_value: 0
+                          max_value: 100
+                          value: 80
+                          indicator: { radius: 22 }
+                          knob: { styles: style_pill_slider_knob }
+                          on_value:
+                            - lvgl.label.update:
+                                id: set_vol_val
+                                text: !lambda 'return str_sprintf("%d%%", (int) x);'
+                          on_release:
+                            - script.execute:
+                                id: set_panel_volume
+                                pct: !lambda 'return (int) x;'
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 88
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE029", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { text: "Listen for wake word", text_font: font_md, align: LEFT_MID, x: 38, y: -12 }
+                      - label: { id: set_mic_sub, text: "Ready", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 38, y: 14, width: 520, long_mode: DOT }
+                      - switch:
+                          id: set_mic_sw
+                          align: RIGHT_MID
+                          width: 68
+                          height: 40
+                          on_value:
+                            - lambda: 'if (x) id(mic_mute_switch).turn_off(); else id(mic_mute_switch).turn_on();'
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 146
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE04B", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 8 }
+                      - label: { text: "Built-in camera (RTSP)", text_font: font_md, x: 38, y: 2 }
+                      - label: { id: set_rtsp_sub, text: "Off · camera hardware powered down", text_font: font_caption, text_color: "${ui_muted}", x: 38, y: 32, width: 520, long_mode: DOT }
+                      - switch:
+                          id: set_rtsp_sw
+                          align: TOP_RIGHT
+                          y: 8
+                          width: 68
+                          height: 40
+                          on_value:
+                            - lambda: 'if (x) id(rtsp_camera_switch).turn_on(); else id(rtsp_camera_switch).turn_off();'
+                      - obj:
+                          x: 0
+                          y: 66
+                          width: 100%
+                          height: 40
+                          radius: 16
+                          bg_color: ${ui_card}
+                          bg_opa: COVER
+                          pad_left: 14
+                          pad_right: 14
+                          scrollable: false
+                          widgets:
+                            - label: { id: set_rtsp_url, text: "rtsp://${rtsp_camera_user}@<panel-ip>:554/stream", text_font: font_mono, text_color: "${ui_ink}", align: LEFT_MID }
+                            - label: { text: "H.264 640×360 · video only", text_font: font_caption, text_color: "${ui_muted}", align: RIGHT_MID }
+          # ================= 3. SYSTEM =================
+          - obj:
+              id: set_sec_3
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              hidden: true
+              scrollable: false
+              layout:
+                type: FLEX
+                flex_flow: COLUMN
+                pad_row: 16
+              widgets:
+                - obj:
+                    width: 100%
+                    height: 150
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: ROW, pad_column: 16 }
+                    widgets:
+                      - obj:
+                          styles: style_set_card
+                          width: 182
+                          height: 100%
+                          pad_left: 20
+                          pad_right: 20
+                          scrollable: false
+                          widgets:
+                            - label: { text: "Temperature", text_font: font_caption, text_color: "${ui_muted}" }
+                            - label: { text: "\uF076", text_font: font_material_icons, text_color: "${ui_accent_ink}", align: TOP_RIGHT }
+                            - label: { id: set_p4_temp_val, text: "--.- °C", text_font: font_lg, align: LEFT_MID, y: 4 }
+                            - label: { text: "ESP32-P4 die", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT }
+                      - obj:
+                          styles: style_set_card
+                          width: 182
+                          height: 100%
+                          pad_left: 20
+                          pad_right: 20
+                          scrollable: false
+                          widgets:
+                            - label: { text: "Wi-Fi", text_font: font_caption, text_color: "${ui_muted}" }
+                            - label: { text: "\uE63E", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
+                            - label: { id: set_wifi_val, text: "-- dBm", text_font: font_lg, align: LEFT_MID, y: 4 }
+                            - label: { id: set_wifi_ip, text: "--", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT, width: 142, height: 20, long_mode: DOT }
+                      - obj:
+                          styles: style_set_card
+                          width: 182
+                          height: 100%
+                          pad_left: 20
+                          pad_right: 20
+                          scrollable: false
+                          widgets:
+                            - label: { text: "Uptime", text_font: font_caption, text_color: "${ui_muted}" }
+                            - label: { text: "\uE8B5", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
+                            - label: { id: set_uptime_val, text: "--", text_font: font_lg, align: LEFT_MID, y: 4 }
+                            - label: { id: set_reset_val, text: "Reset: --", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT, width: 142, height: 20, long_mode: DOT }
+                      - obj:
+                          styles: style_set_card
+                          width: 182
+                          height: 100%
+                          pad_left: 20
+                          pad_right: 20
+                          scrollable: false
+                          widgets:
+                            - label: { text: "Companion", text_font: font_caption, text_color: "${ui_muted}" }
+                            - label: { text: "\uE875", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
+                            - label: { id: set_comp_val, text: "--", text_font: font_lg, align: LEFT_MID, y: 4 }
+                            - label: { id: set_comp_sub, text: "", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT, width: 142, height: 20, long_mode: DOT }
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 88
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE30D", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_fw_val, text: "ESPHome", text_font: font_md, align: LEFT_MID, x: 38, y: -12, width: 650, long_mode: DOT }
+                      - label: { id: set_fw_sub, text: "", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 38, y: 14, width: 650, long_mode: DOT }
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 88
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE627", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { text: "Synced with Home Assistant", text_font: font_md, align: LEFT_MID, x: 38, y: -12 }
+                      - label: { text: "Theme, accent, brightness, dimming, and night mode options are HA entities", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 38, y: 14, width: 650, long_mode: DOT }
+                - obj:
+                    width: 100%
+                    height: 64
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: ROW, pad_column: 16 }
+                    widgets:
+                      - button:
+                          styles: style_secondary_btn
+                          width: 380
+                          height: 64
+                          radius: 32
+                          pressed:
+                            bg_color: ${ui_lavender_pressed}
+                          on_click:
+                            - script.execute: start_clean_mode
+                          layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 10 }
+                          widgets:
+                            - label: { text: "\uE925", text_font: font_material_icons }
+                            - label: { text: "Screen clean mode (15 s)", text_font: font_md }
+                      - button:
+                          id: set_restart_btn
+                          styles: style_prominent_btn
+                          width: 380
+                          height: 64
+                          radius: 32
+                          pressed:
+                            bg_color: ${ui_peach_pressed}
+                          on_click:
+                            - script.execute: settings_restart_pressed
+                          layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 10 }
+                          widgets:
+                            - label: { id: set_restart_icon, text: "\uF053", text_font: font_material_icons }
+                            - label: { id: set_restart_l, text: "Restart panel", text_font: font_md }
+
+          # ================= 4. ADVANCED =================
+          - obj:
+              id: set_sec_4
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              hidden: true
+              scrollbar_mode: AUTO
+              scroll_dir: VER
+              layout:
+                type: FLEX
+                flex_flow: COLUMN
+                pad_row: 16
+              widgets:
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 178
+                    pad_top: 6
+                    pad_bottom: 6
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 82
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - label: { text: "\uE1C1", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                            - label: { text: "PPA hardware rotation", text_font: font_md, align: LEFT_MID, x: 38, y: -12 }
+                            - label: { text: "Zero-copy 90° flush to DPI", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 38, y: 14 }
+                            - switch:
+                                id: set_ppa_sw
+                                align: RIGHT_MID
+                                width: 68
+                                height: 40
+                                on_value:
+                                  - lambda: 'if (x) id(ppa_rotation_switch).turn_on(); else id(ppa_rotation_switch).turn_off();'
+                      - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
+                      - obj:
+                          width: 100%
+                          height: 82
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - label: { text: "\uEA0B", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                            - label: { text: "PIE SIMD fills", text_font: font_md, align: LEFT_MID, x: 38, y: -12 }
+                            - label: { text: "128-bit vector solid RGB565 fills", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 38, y: 14 }
+                            - switch:
+                                id: set_pie_sw
+                                align: RIGHT_MID
+                                width: 68
+                                height: 40
+                                on_value:
+                                  - lambda: 'if (x) id(pie_blend_switch).turn_on(); else id(pie_blend_switch).turn_off();'
+                - obj:
+                    width: 100%
+                    height: 252
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: ROW, pad_column: 16 }
+                    widgets:
+                      - obj:
+                          styles: style_set_card
+                          width: 380
+                          height: 100%
+                          scrollable: false
+                          widgets:
+                            - label: { text: "\uE322", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                            - label: { text: "Memory", text_font: font_md, x: 38, y: 2 }
+                            - label: { text: "SRAM free", text_font: font_sm, text_color: "${ui_muted}", x: 0, y: 48 }
+                            - label: { id: set_mem_val, text: "-- KB", text_font: font_sm, align: TOP_RIGHT, y: 48 }
+                            - bar: { id: set_mem_bar, x: 0, y: 78, width: 100%, height: 16, min_value: 0, max_value: 100, value: 0, indicator: { bg_color: "${ui_peach}" } }
+                            - label: { id: set_mem_sub, text: "Largest block -- \u00B7 lowest --", text_font: font_caption, text_color: "${ui_muted}", x: 0, y: 100, width: 332, long_mode: DOT }
+                            - label: { text: "PSRAM free", text_font: font_sm, text_color: "${ui_muted}", x: 0, y: 132 }
+                            - label: { id: set_psram_val, text: "-- MB", text_font: font_sm, align: TOP_RIGHT, y: 132 }
+                            - bar: { id: set_psram_bar, x: 0, y: 162, width: 100%, height: 16, min_value: 0, max_value: 100, value: 0, indicator: { bg_color: "${ui_peach}" } }
+                            - label: { id: set_psram_sub, text: "Lowest since boot --", text_font: font_caption, text_color: "${ui_muted}", x: 0, y: 184, width: 332, long_mode: DOT }
+                      - obj:
+                          styles: style_set_card
+                          width: 380
+                          height: 100%
+                          scrollable: false
+                          # Stacked name / value pairs; values wrap and push the next pair down instead of overlapping.
+                          layout: { type: FLEX, flex_flow: COLUMN, pad_row: 2 }
+                          widgets:
+                            - obj:
+                                width: 100%
+                                height: 40
+                                bg_opa: TRANSP
+                                scrollable: false
+                                clickable: false
+                                widgets:
+                                  - label: { text: "\uE9E4", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                                  - label: { text: "Render", text_font: font_md, x: 38, y: 2 }
+                            - label: { text: "Display", text_font: font_sm, text_color: "${ui_muted}" }
+                            - label: { id: set_rot_val, text: "--", text_font: font_caption, width: 100% }
+                            - label: { text: "Page slide", text_font: font_sm, text_color: "${ui_muted}", pad_top: 6 }
+                            - label: { id: set_slide_val, text: "--", text_font: font_caption, width: 100% }
+                            - label: { text: "Camera stream", text_font: font_sm, text_color: "${ui_muted}", pad_top: 6 }
+                            - label: { id: set_cam_val, text: "Off", text_font: font_caption, width: 100% }
+                - obj:
+                    styles: style_set_card
+                    width: 100%
+                    height: 232
+                    scrollable: false
+                    widgets:
+                      - label: { text: "\uE1DB", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                      - label: { text: "Storage", text_font: font_md, x: 38, y: 2 }
+                      - label: { id: set_flash_val, text: "Flash --", text_font: font_caption, text_color: "${ui_muted}", align: TOP_RIGHT, y: 8 }
+                      - label: { text: "Firmware", text_font: font_sm, text_color: "${ui_muted}", x: 0, y: 48 }
+                      - label: { id: set_fw_size_val, text: "-- of --", text_font: font_sm, align: TOP_RIGHT, y: 48 }
+                      - bar: { id: set_fw_size_bar, x: 0, y: 78, width: 100%, height: 16, min_value: 0, max_value: 100, value: 0, indicator: { bg_color: "${ui_peach}" } }
+                      - label: { id: set_fw_size_sub, text: "Running from --", text_font: font_caption, text_color: "${ui_muted}", x: 0, y: 100, width: 680, long_mode: DOT }
+                      - label: { text: "Saved settings (NVS)", text_font: font_sm, text_color: "${ui_muted}", x: 0, y: 132 }
+                      - label: { id: set_nvs_val, text: "-- of -- entries", text_font: font_sm, align: TOP_RIGHT, y: 132 }
+                      - bar: { id: set_nvs_bar, x: 0, y: 162, width: 100%, height: 16, min_value: 0, max_value: 100, value: 0, indicator: { bg_color: "${ui_peach}" } }
+                - obj:
+                    width: 100%
+                    height: 56
+                    bg_opa: TRANSP
+                    scrollable: false
+                    widgets:
+                      - button:
+                          styles: style_secondary_btn
+                          align: LEFT_MID
+                          width: 220
+                          height: 56
+                          radius: 28
+                          pressed:
+                            bg_color: ${ui_lavender_pressed}
+                          on_click:
+                            - script.execute: reinit_touch
+                          layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                          widgets:
+                            - label: { text: "\uE913", text_font: font_material_icons }
+                            - label: { text: "Re-init touch", text_font: font_sm }
+                      - label: { text: "Use if touch stops responding after a soft restart", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 240 }
+
+          # ================= 6. THREAD =================
+          # Listed after Network. Three views (thr_show_view): 0 overview, 1 neighbours, 2 details & radio, plus a
+          # confirm sheet for Leave network / Reinstall C6 firmware. Data and the dynamic rows come from thread_panel.h.
+          - obj:
+              id: set_sec_6
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              hidden: true
+              scrollable: false
+              widgets:
+                # ---------- Overview ----------
+                - obj:
+                    id: thr_v_0
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 16 }
+                    widgets:
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 140
+                          scrollable: false
+                          widgets:
+                            - obj:
+                                align: LEFT_MID
+                                width: 84
+                                height: 84
+                                radius: 42
+                                bg_color: ${ui_peach}
+                                bg_opa: COVER
+                                clickable: false
+                                scrollable: false
+                                widgets:
+                                  - label: { text: "", text_font: font_icons_lg, align: CENTER }
+                            - label: { text: "Thread network", text_font: font_sm, text_color: "${ui_muted}", x: 104, y: -4 }
+                            - label: { id: thr_hero_name, text: "--", text_font: font_lg, x: 104, y: 20, width: 400, height: 44, long_mode: DOT }
+                            - label: { id: thr_hero_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", x: 104, y: 66, width: 600, height: 24, long_mode: DOT }
+                            - obj:
+                                id: thr_chip
+                                align: TOP_RIGHT
+                                y: 8
+                                width: SIZE_CONTENT
+                                height: 40
+                                radius: 20
+                                pad_left: 16
+                                pad_right: 16
+                                bg_color: ${ui_sage}
+                                bg_opa: COVER
+                                clickable: false
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                widgets:
+                                  - obj: { id: thr_chip_dot, width: 12, height: 12, radius: 6, bg_color: "${ui_success}", bg_opa: COVER, clickable: false }
+                                  - label: { id: thr_chip_l, text: "--", text_font: font_sm }
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 104
+                          pad_top: 12
+                          pad_bottom: 12
+                          scrollable: false
+                          widgets:
+                            - label: { text: "Mode", text_font: font_md, x: 0, y: -2 }
+                            - label: { id: thr_mode_hint, text: "", text_font: font_caption, text_color: "${ui_muted}", align: TOP_RIGHT, y: 2, width: 520, long_mode: DOT, text_align: RIGHT }
+                            - obj:
+                                styles: style_seg_track
+                                x: 0
+                                y: 28
+                                width: 100%
+                                height: 52
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: ROW, pad_column: 4 }
+                                widgets:
+                                  # Order Off / Router / Border router; the select's indices are 2 / 0 / 1.
+                                  - button:
+                                      id: thr_mode_off
+                                      styles: style_seg_btn
+                                      flex_grow: 1
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                      on_click:
+                                        - lambda: 'thread_panel::request_mode(thread_panel::MODE_OFF);'
+                                        - script.execute: thr_refresh
+                                      widgets:
+                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "Off", text_font: font_sm }
+                                  - button:
+                                      id: thr_mode_router
+                                      styles: style_seg_btn
+                                      flex_grow: 1
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                      on_click:
+                                        - lambda: 'thread_panel::request_mode(thread_panel::MODE_ROUTER);'
+                                        - script.execute: thr_refresh
+                                      widgets:
+                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "Router", text_font: font_sm }
+                                  - button:
+                                      id: thr_mode_border
+                                      styles: style_seg_btn
+                                      flex_grow: 1
+                                      height: 44
+                                      checked: { styles: style_tab_active }
+                                      layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                      on_click:
+                                        - lambda: 'thread_panel::request_mode(thread_panel::MODE_BORDER);'
+                                        - script.execute: thr_refresh
+                                      widgets:
+                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "Border router", text_font: font_sm }
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 254
+                          pad_top: 6
+                          pad_bottom: 6
+                          pad_left: 12
+                          pad_right: 12
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                          widgets:
+                            - button:
+                                width: 100%
+                                height: 80
+                                bg_opa: TRANSP
+                                radius: 20
+                                pad_left: 12
+                                pad_right: 12
+                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                on_click:
+                                  - script.execute: { id: thr_show_view, view: 1 }
+                                widgets:
+                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Neighbours", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
+                                  - label: { id: thr_ov_nb_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
+                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                            - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
+                            - button:
+                                width: 100%
+                                height: 80
+                                bg_opa: TRANSP
+                                radius: 20
+                                pad_left: 12
+                                pad_right: 12
+                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                on_click:
+                                  - script.execute: { id: thr_show_view, view: 2 }
+                                widgets:
+                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Network details", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
+                                  - label: { id: thr_ov_det_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
+                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                            - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
+                            - button:
+                                width: 100%
+                                height: 80
+                                bg_opa: TRANSP
+                                radius: 20
+                                pad_left: 12
+                                pad_right: 12
+                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                on_click:
+                                  - script.execute: { id: thr_show_view, view: 2 }
+                                widgets:
+                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Radio", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
+                                  - label: { id: thr_ov_radio_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
+                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+
+                # ---------- Neighbours ----------
+                - obj:
+                    id: thr_v_1
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    hidden: true
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 12 }
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 56
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - button:
+                                align: LEFT_MID
+                                width: 52
+                                height: 52
+                                radius: 26
+                                bg_color: ${ui_inset}
+                                pressed: { bg_color: "${ui_pressed}" }
+                                on_click:
+                                  - script.execute: { id: thr_show_view, view: 0 }
+                                widgets:
+                                  - label: { text: "", text_font: font_material_icons, align: CENTER }
+                            - label: { text: "Neighbours", text_font: font_lg, align: LEFT_MID, x: 68 }
+                            - button:
+                                styles: style_prominent_btn
+                                align: RIGHT_MID
+                                width: SIZE_CONTENT
+                                height: 52
+                                pad_left: 22
+                                pad_right: 24
+                                pressed: { bg_color: "${ui_peach_pressed}" }
+                                layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                on_click:
+                                  - lambda: 'thread_panel::update();'
+                                  - script.execute: thr_refresh
+                                widgets:
+                                  - label: { text: "", text_font: font_material_icons }
+                                  - label: { text: "Refresh", text_font: font_md }
+                      - label: { id: thr_nb_count, text: "", text_font: font_caption, text_color: "${ui_muted}", pad_left: 8 }
+                      - obj:
+                          id: thr_nb_list
+                          styles: style_set_card
+                          width: 100%
+                          flex_grow: 1
+                          pad_top: 4
+                          pad_bottom: 4
+                          pad_left: 12
+                          pad_right: 12
+                          scrollbar_mode: AUTO
+                          scroll_dir: VER
+
+                # ---------- Details & radio ----------
+                - obj:
+                    id: thr_v_2
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    hidden: true
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 12 }
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 56
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - button:
+                                align: LEFT_MID
+                                width: 52
+                                height: 52
+                                radius: 26
+                                bg_color: ${ui_inset}
+                                pressed: { bg_color: "${ui_pressed}" }
+                                on_click:
+                                  - script.execute: { id: thr_show_view, view: 0 }
+                                widgets:
+                                  - label: { text: "", text_font: font_material_icons, align: CENTER }
+                            - label: { text: "Network details", text_font: font_lg, align: LEFT_MID, x: 68 }
+                      - obj:
+                          width: 100%
+                          flex_grow: 1
+                          bg_opa: TRANSP
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: ROW, pad_column: 16 }
+                          widgets:
+                            - obj:
+                                id: thr_kv_l
+                                styles: style_set_card
+                                flex_grow: 1
+                                height: 100%
+                                pad_top: 16
+                                pad_bottom: 12
+                                scrollable: false
+                            - obj:
+                                styles: style_set_card
+                                width: 300
+                                height: 100%
+                                pad_top: 16
+                                pad_bottom: 16
+                                pad_left: 20
+                                pad_right: 20
+                                scrollable: false
+                                widgets:
+                                  - obj:
+                                      id: thr_kv_r
+                                      width: 100%
+                                      height: SIZE_CONTENT
+                                      bg_opa: TRANSP
+                                      scrollable: false
+                                      clickable: false
+                                  - button:
+                                      align: BOTTOM_MID
+                                      y: -62
+                                      width: 100%
+                                      height: 52
+                                      radius: 26
+                                      bg_color: ${ui_card}
+                                      pressed: { bg_color: "${ui_pressed}" }
+                                      layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                      on_click:
+                                        - script.execute: { id: thr_confirm_open, action: 2 }
+                                      widgets:
+                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "Reinstall C6 firmware", text_font: font_sm }
+                                  - button:
+                                      id: thr_leave_btn
+                                      align: BOTTOM_MID
+                                      width: 100%
+                                      height: 52
+                                      radius: 26
+                                      bg_color: ${ui_peach_soft}
+                                      pressed: { bg_color: "${ui_pressed}" }
+                                      layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                      on_click:
+                                        - script.execute: { id: thr_confirm_open, action: 1 }
+                                      widgets:
+                                        - label: { text: "", text_font: font_material_icons, text_color: "${ui_error}" }
+                                        - label: { text: "Leave network", text_font: font_sm, text_color: "${ui_error}" }
+                      - obj:
+                          width: 100%
+                          height: 24
+                          bg_opa: TRANSP
+                          clickable: false
+                          scrollable: false
+                          widgets:
+                            - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID, x: 8 }
+                            - label: { text: "Network credentials come from the Thread dataset in secrets.yaml (thread_tlv)", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 44, width: 720, long_mode: DOT }
+
+                # ---------- Confirm sheet (Leave network / Reinstall C6 firmware) ----------
+                - obj:
+                    id: thr_confirm
+                    width: 100%
+                    height: 100%
+                    bg_color: ${ui_card}
+                    bg_opa: 80%
+                    hidden: true
+                    scrollable: false
+                    on_click:
+                      - script.execute: thr_confirm_close
+                    widgets:
+                      - obj:
+                          align: CENTER
+                          width: 560
+                          height: SIZE_CONTENT
+                          radius: 32
+                          pad_all: 28
+                          bg_color: ${ui_card}
+                          bg_opa: COVER
+                          border_width: 1
+                          border_color: ${ui_card_border}
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: COLUMN, pad_row: 14 }
+                          widgets:
+                            - obj:
+                                width: 100%
+                                height: 48
+                                bg_opa: TRANSP
+                                scrollable: false
+                                clickable: false
+                                widgets:
+                                  - obj:
+                                      align: LEFT_MID
+                                      width: 48
+                                      height: 48
+                                      radius: 24
+                                      bg_color: ${ui_peach_soft}
+                                      bg_opa: COVER
+                                      clickable: false
+                                      scrollable: false
+                                      widgets:
+                                        - label: { id: thr_confirm_i, text: "", text_font: font_material_icons, text_color: "${ui_error}", align: CENTER }
+                                  - label: { id: thr_confirm_title, text: "", text_font: font_md, align: LEFT_MID, x: 62 }
+                            - label: { id: thr_confirm_body, text: "", text_font: font_sm, text_color: "${ui_muted}", width: 100%, long_mode: WRAP }
+                            - obj:
+                                width: 100%
+                                height: 52
+                                bg_opa: TRANSP
+                                scrollable: false
+                                clickable: false
+                                layout: { type: FLEX, flex_flow: ROW, flex_align_main: END, pad_column: 10 }
+                                widgets:
+                                  - button:
+                                      width: SIZE_CONTENT
+                                      height: 52
+                                      radius: 26
+                                      pad_left: 24
+                                      pad_right: 24
+                                      bg_color: ${ui_inset}
+                                      pressed: { bg_color: "${ui_pressed}" }
+                                      on_click:
+                                        - script.execute: thr_confirm_close
+                                      widgets:
+                                        - label: { text: "Cancel", text_font: font_sm, align: CENTER }
+                                  - button:
+                                      width: SIZE_CONTENT
+                                      height: 52
+                                      radius: 26
+                                      pad_left: 22
+                                      pad_right: 24
+                                      bg_color: ${ui_error}
+                                      pressed: { bg_color: "${ui_accent_ink}" }
+                                      layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                      on_click:
+                                        - script.execute: thr_confirm_go
+                                      widgets:
+                                        - label: { id: thr_confirm_go_i, text: "", text_font: font_material_icons, text_color: "${ui_on_dark}" }
+                                        - label: { id: thr_confirm_go_l, text: "Leave", text_font: font_sm, text_color: "${ui_on_dark}" }
+
+          # ================= 5. NETWORK =================
+          # Listed between Sound & voice and System. Four views (net_show_view): 0 overview, 1 Wi-Fi,
+          # 2 Bluetooth, 3 details. The lists and the details rows are drawn by net_panel.h.
+          - obj:
+              id: set_sec_5
+              x: 240
+              y: 80
+              width: 776
+              height: 544
+              bg_opa: TRANSP
+              hidden: true
+              scrollable: false
+              widgets:
+                # ---------- Overview ----------
+                - obj:
+                    id: net_v_0
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 16 }
+                    widgets:
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 150
+                          scrollable: false
+                          widgets:
+                            - obj:
+                                align: LEFT_MID
+                                width: 84
+                                height: 84
+                                radius: 42
+                                bg_color: ${ui_peach}
+                                bg_opa: COVER
+                                clickable: false
+                                scrollable: false
+                                widgets:
+                                  - label: { text: "\uE63E", text_font: font_icons_lg, align: CENTER }
+                            - label: { text: "Wi-Fi network", text_font: font_sm, text_color: "${ui_muted}", x: 104, y: 0 }
+                            - label: { id: net_hero_ssid, text: "--", text_font: font_lg, x: 104, y: 26, width: 430, height: 44, long_mode: DOT }
+                            - label: { id: net_hero_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", x: 104, y: 74, width: 430, height: 24, long_mode: DOT }
+                            - obj:
+                                align: RIGHT_MID
+                                width: SIZE_CONTENT
+                                height: 40
+                                radius: 20
+                                pad_left: 16
+                                pad_right: 16
+                                bg_color: ${ui_sage}
+                                bg_opa: COVER
+                                clickable: false
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                widgets:
+                                  - obj: { id: net_hero_dot, width: 12, height: 12, radius: 6, bg_color: "${ui_success}", bg_opa: COVER, clickable: false }
+                                  - label: { id: net_hero_chip_l, text: "Online", text_font: font_sm }
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 266
+                          pad_top: 6
+                          pad_bottom: 6
+                          pad_left: 12
+                          pad_right: 12
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                          widgets:
+                            - button:
+                                width: 100%
+                                height: 84
+                                bg_opa: TRANSP
+                                radius: 20
+                                pad_left: 12
+                                pad_right: 12
+                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                on_click:
+                                  - script.execute: { id: net_show_view, view: 1 }
+                                widgets:
+                                  - label: { text: "\uE63E", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Wi-Fi", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
+                                  - label: { id: net_ov_wifi_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
+                                  - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                            - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
+                            - button:
+                                width: 100%
+                                height: 84
+                                bg_opa: TRANSP
+                                radius: 20
+                                pad_left: 12
+                                pad_right: 12
+                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                on_click:
+                                  - script.execute: { id: net_show_view, view: 2 }
+                                widgets:
+                                  - label: { text: "\uE1A7", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Bluetooth", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
+                                  - label: { id: net_ov_bt_sub, text: "Off", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
+                                  - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                            - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
+                            - button:
+                                width: 100%
+                                height: 84
+                                bg_opa: TRANSP
+                                radius: 20
+                                pad_left: 12
+                                pad_right: 12
+                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                on_click:
+                                  - script.execute: { id: net_show_view, view: 3 }
+                                widgets:
+                                  - label: { text: "\uEB2F", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Network details", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
+                                  - label: { text: "IP address, gateway, DNS, MAC", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14 }
+                                  - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                      - obj:
+                          width: 100%
+                          height: 40
+                          bg_opa: TRANSP
+                          clickable: false
+                          scrollable: false
+                          widgets:
+                            - label: { text: "\uE328", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID, x: 8 }
+                            - label: { text: "If Wi-Fi is lost, the panel starts its own “Guition-Hub-Setup” hotspot after 1 minute.", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 46, width: 720, long_mode: DOT }
+
+                # ---------- Wi-Fi ----------
+                - obj:
+                    id: net_v_1
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    hidden: true
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 12 }
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 56
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - button:
+                                align: LEFT_MID
+                                width: 52
+                                height: 52
+                                radius: 26
+                                bg_color: ${ui_inset}
+                                pressed: { bg_color: "${ui_pressed}" }
+                                on_click:
+                                  - script.execute: { id: net_show_view, view: 0 }
+                                widgets:
+                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
+                            - label: { text: "Wi-Fi", text_font: font_lg, align: LEFT_MID, x: 68 }
+                            - button:
+                                styles: style_prominent_btn
+                                align: RIGHT_MID
+                                width: SIZE_CONTENT
+                                height: 52
+                                pad_left: 22
+                                pad_right: 24
+                                pressed: { bg_color: "${ui_peach_pressed}" }
+                                layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                on_click:
+                                  - lambda: 'net_panel::scan();'
+                                  - script.execute: net_refresh
+                                widgets:
+                                  - label: { id: net_scan_i, text: "\uE5D5", text_font: font_material_icons }
+                                  - label: { id: net_scan_l, text: "Scan", text_font: font_md }
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 84
+                          pad_top: 10
+                          pad_bottom: 10
+                          scrollable: false
+                          widgets:
+                            - label: { id: net_cur_i, text: "\uE1D8", text_font: font_material_icons, text_color: "${ui_accent_ink}", align: LEFT_MID }
+                            - label: { id: net_cur_name, text: "--", text_font: font_md, align: LEFT_MID, x: 40, y: -12, width: 500, height: 28, long_mode: DOT }
+                            - label: { id: net_cur_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 40, y: 14, width: 540, height: 24, long_mode: DOT }
+                            - obj:
+                                id: net_cur_chip
+                                align: RIGHT_MID
+                                width: SIZE_CONTENT
+                                height: 40
+                                radius: 20
+                                pad_left: 16
+                                pad_right: 16
+                                bg_color: ${ui_sage}
+                                bg_opa: COVER
+                                clickable: false
+                                scrollable: false
+                                widgets:
+                                  - label: { id: net_cur_chip_l, text: "Connected", text_font: font_sm, align: CENTER }
+                      - label: { id: net_wifi_count, text: "Available networks", text_font: font_caption, text_color: "${ui_muted}", pad_left: 8 }
+                      - obj:
+                          id: net_wifi_list
+                          styles: style_set_card
+                          width: 100%
+                          flex_grow: 1
+                          pad_top: 4
+                          pad_bottom: 4
+                          pad_left: 12
+                          pad_right: 12
+                          scrollbar_mode: AUTO
+                          scroll_dir: VER
+
+                # ---------- Bluetooth ----------
+                - obj:
+                    id: net_v_2
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    hidden: true
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 12 }
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 56
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - button:
+                                align: LEFT_MID
+                                width: 52
+                                height: 52
+                                radius: 26
+                                bg_color: ${ui_inset}
+                                pressed: { bg_color: "${ui_pressed}" }
+                                on_click:
+                                  - script.execute: { id: net_show_view, view: 0 }
+                                widgets:
+                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
+                            - label: { text: "Bluetooth", text_font: font_lg, align: LEFT_MID, x: 68 }
+                            - button:
+                                styles: style_prominent_btn
+                                align: RIGHT_MID
+                                width: SIZE_CONTENT
+                                height: 52
+                                pad_left: 22
+                                pad_right: 24
+                                pressed: { bg_color: "${ui_peach_pressed}" }
+                                layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                                on_click:
+                                  - script.execute: net_bt_scan_pressed
+                                widgets:
+                                  - label: { id: net_bts_i, text: "\uE5D5", text_font: font_material_icons }
+                                  - label: { id: net_bts_l, text: "Scan", text_font: font_md }
+                      - obj:
+                          styles: style_set_card
+                          width: 100%
+                          height: 150
+                          pad_top: 6
+                          pad_bottom: 6
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                          widgets:
+                            - obj:
+                                width: 100%
+                                height: 68
+                                bg_opa: TRANSP
+                                scrollable: false
+                                widgets:
+                                  - label: { text: "\uE1A7", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Bluetooth", text_font: font_md, align: LEFT_MID, x: 40, y: -12 }
+                                  - label: { text: "Bluetooth LE on the ESP32-C6, shared with Wi-Fi", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 40, y: 14 }
+                                  - switch:
+                                      id: net_bt_sw
+                                      align: RIGHT_MID
+                                      width: 68
+                                      height: 40
+                                      on_value:
+                                        - lambda: 'if (x) id(bt_enable_switch).turn_on(); else id(bt_enable_switch).turn_off();'
+                            - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
+                            - obj:
+                                width: 100%
+                                height: 68
+                                bg_opa: TRANSP
+                                scrollable: false
+                                widgets:
+                                  - label: { text: "\uEBBA", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "Home Assistant Bluetooth proxy", text_font: font_md, align: LEFT_MID, x: 40, y: -12 }
+                                  - label: { text: "Keeps scanning so HA can read BLE sensors near the panel", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 40, y: 14 }
+                                  - switch:
+                                      id: net_bpx_sw
+                                      align: RIGHT_MID
+                                      width: 68
+                                      height: 40
+                                      on_value:
+                                        - lambda: 'if (x) id(bt_proxy_switch).turn_on(); else id(bt_proxy_switch).turn_off();'
+                      - label: { id: net_bt_count, text: "Nearby devices", text_font: font_caption, text_color: "${ui_muted}", pad_left: 8 }
+                      - obj:
+                          id: net_bt_list
+                          styles: style_set_card
+                          width: 100%
+                          flex_grow: 1
+                          pad_top: 4
+                          pad_bottom: 4
+                          pad_left: 12
+                          pad_right: 12
+                          scrollbar_mode: AUTO
+                          scroll_dir: VER
+
+                # ---------- Details ----------
+                - obj:
+                    id: net_v_3
+                    width: 100%
+                    height: 100%
+                    bg_opa: TRANSP
+                    hidden: true
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: COLUMN, pad_row: 16 }
+                    widgets:
+                      - obj:
+                          width: 100%
+                          height: 56
+                          bg_opa: TRANSP
+                          scrollable: false
+                          widgets:
+                            - button:
+                                align: LEFT_MID
+                                width: 52
+                                height: 52
+                                radius: 26
+                                bg_color: ${ui_inset}
+                                pressed: { bg_color: "${ui_pressed}" }
+                                on_click:
+                                  - script.execute: { id: net_show_view, view: 0 }
+                                widgets:
+                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
+                            - label: { text: "Network details", text_font: font_lg, align: LEFT_MID, x: 68 }
+                      - obj:
+                          width: 100%
+                          height: 400
+                          bg_opa: TRANSP
+                          scrollable: false
+                          layout: { type: FLEX, flex_flow: ROW, pad_column: 16 }
+                          widgets:
+                            - obj:
+                                id: net_info_l
+                                styles: style_set_card
+                                width: 380
+                                height: 100%
+                                pad_top: 8
+                                pad_bottom: 8
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                                widgets:
+                                  - obj:
+                                      width: 100%
+                                      height: 44
+                                      bg_opa: TRANSP
+                                      clickable: false
+                                      scrollable: false
+                                      widgets:
+                                        - label: { text: "\uE63E", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                        - label: { text: "Wi-Fi link", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 34 }
+                            - obj:
+                                id: net_info_r
+                                styles: style_set_card
+                                width: 380
+                                height: 100%
+                                pad_top: 8
+                                pad_bottom: 8
+                                scrollable: false
+                                layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
+                                widgets:
+                                  - obj:
+                                      width: 100%
+                                      height: 44
+                                      bg_opa: TRANSP
+                                      clickable: false
+                                      scrollable: false
+                                      widgets:
+                                        - label: { text: "\uEB2F", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                        - label: { text: "Addresses", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 34 }
+
+          # Wi-Fi password sheet: covers the whole dialog so the keyboard fits (net_wifi_pick opens it).
+          - obj:
+              id: net_pw_sheet
+              x: 0
+              y: 0
+              width: 1016
+              height: 624
+              bg_color: ${ui_card}
+              bg_opa: COVER
+              hidden: true
+              scrollable: false
+              widgets:
+                - button:
+                    x: 0
+                    y: 2
+                    width: 52
+                    height: 52
+                    radius: 26
+                    bg_color: ${ui_inset}
+                    pressed: { bg_color: "${ui_pressed}" }
+                    on_click:
+                      - script.execute: net_pw_close
+                    widgets:
+                      - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
+                - label: { id: net_pw_title, text: "Connect", text_font: font_lg, x: 68, y: -4, width: 560, height: 44, long_mode: DOT }
+                - label: { id: net_pw_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", x: 68, y: 38, width: 560, height: 24, long_mode: DOT }
+                - button:
+                    align: TOP_RIGHT
+                    x: -180
+                    y: 2
+                    width: 140
+                    height: 52
+                    bg_color: ${ui_inset}
+                    pressed: { bg_color: "${ui_pressed}" }
+                    on_click:
+                      - script.execute: net_pw_close
+                    widgets:
+                      - label: { text: "Cancel", text_font: font_md, align: CENTER }
+                - button:
+                    styles: style_prominent_btn
+                    align: TOP_RIGHT
+                    y: 2
+                    width: 164
+                    height: 52
+                    pressed: { bg_color: "${ui_peach_pressed}" }
+                    on_click:
+                      - script.execute: net_pw_submit
+                    layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+                    widgets:
+                      - label: { text: "\uE63E", text_font: font_material_icons }
+                      - label: { text: "Connect", text_font: font_md }
+                - textarea:
+                    id: net_pw_ta
+                    x: 0
+                    y: 84
+                    width: 1016
+                    height: 68
+                    radius: 34
+                    pad_left: 60
+                    pad_right: 70
+                    pad_top: 16
+                    bg_color: ${ui_inset}
+                    bg_opa: COVER
+                    border_width: 3
+                    border_color: ${ui_accent_ink}
+                    one_line: true
+                    password_mode: true
+                    max_length: 63
+                    placeholder_text: "Password"
+                    text_font: font_md
+                - label: { text: "\uE73C", text_font: font_material_icons, text_color: "${ui_muted}", x: 22, y: 106 }
+                - button:
+                    x: 950
+                    y: 94
+                    width: 48
+                    height: 48
+                    radius: 24
+                    bg_opa: TRANSP
+                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                    on_click:
+                      - lambda: |-
+                          const bool hide = !lv_textarea_get_password_mode(id(net_pw_ta));
+                          lv_textarea_set_password_mode(id(net_pw_ta), hide);
+                          lv_label_set_text(id(net_pw_eye_l), hide ? "\uE8F4" : "\uE8F5");
+                    widgets:
+                      - label: { id: net_pw_eye_l, text: "\uE8F4", text_font: font_material_icons, text_color: "${ui_muted}", align: CENTER }
+                - label:
+                    id: net_pw_hint
+                    text: "Saved on the panel and kept after restarts. If it can’t connect within 30 s, the panel goes back to the previous network."
+                    text_font: font_sm
+                    text_color: ${ui_muted}
+                    x: 8
+                    y: 168
+                    width: 1000
+                    height: 26
+                    long_mode: DOT
+                - keyboard:
+                    textarea: net_pw_ta
+                    mode: TEXT_LOWER
+                    align: BOTTOM_MID
+                    width: 100%
+                    height: 404
+                    text_font: montserrat_24
+                    bg_color: ${ui_track}
+                    bg_opa: COVER
+                    radius: 28
+                    pad_all: 12
+                    items:
+                      bg_color: ${ui_card}
+                      bg_opa: COVER
+                      radius: 16
+                      border_width: 0
+                      shadow_width: 0
+                      text_color: ${ui_ink}
+                      pressed:
+                        bg_color: ${ui_peach_soft}
+                      checked:
+                        bg_color: ${ui_lavender}
+                    on_ready:
+                      - script.execute: net_pw_submit
+                    on_cancel:
+                      - script.execute: net_pw_close

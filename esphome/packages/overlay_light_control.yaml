@@ -1,0 +1,244 @@
+# Long-press Home light dimmer / color-temp / color popover (logic in home_entities.yaml).
+obj:
+  id: light_ctrl_scrim
+  x: 0
+  y: 0
+  width: 1280
+  height: 800
+  radius: 0
+  bg_color: ${ui_scrim}
+  bg_opa: 40%
+  hidden: true
+  scrollable: false
+  on_click:
+    - script.execute: close_light_ctrl
+  widgets:
+    - obj:
+        styles: style_material_dialog
+        align: CENTER
+        width: 620
+        height: SIZE_CONTENT
+        radius: 40
+        pad_all: 28
+        clickable: true
+        scrollable: false
+        layout:
+          type: FLEX
+          flex_flow: COLUMN
+          pad_row: 16
+        widgets:
+          # Header: icon badge + name/state + switch + close
+          - obj:
+              width: 100%
+              height: 58
+              bg_opa: TRANSP
+              scrollable: false
+              widgets:
+                - obj:
+                    id: light_ctrl_badge
+                    align: LEFT_MID
+                    width: 48
+                    height: 48
+                    radius: 24
+                    bg_color: ${ui_peach}
+                    bg_opa: COVER
+                    clickable: false
+                    scrollable: false
+                    widgets:
+                      - label:
+                          id: light_ctrl_icon
+                          text: "\uE0F0"
+                          text_font: font_material_icons
+                          text_color: ${ui_ink}
+                          align: CENTER
+                - obj:
+                    x: 62
+                    align: LEFT_MID
+                    width: 340
+                    height: SIZE_CONTENT
+                    bg_opa: TRANSP
+                    clickable: false
+                    scrollable: false
+                    layout:
+                      type: FLEX
+                      flex_flow: COLUMN
+                      pad_row: 0
+                    widgets:
+                      - label:
+                          id: light_ctrl_title
+                          text: "Light"
+                          text_font: font_lg
+                          width: 100%
+                          long_mode: DOT
+                      - label:
+                          id: light_ctrl_sub
+                          text: "Off"
+                          text_font: font_caption
+                          text_color: ${ui_muted}
+                          width: 100%
+                          long_mode: DOT
+                - switch:
+                    id: light_ctrl_sw
+                    align: RIGHT_MID
+                    x: -56
+                    width: 68
+                    height: 40
+                    on_value:
+                      - script.execute:
+                          id: light_ctrl_toggle
+                          turn_on: !lambda 'return x;'
+                - button:
+                    align: RIGHT_MID
+                    width: 44
+                    height: 44
+                    radius: 22
+                    bg_color: ${ui_inset}
+                    bg_opa: COVER
+                    pressed: { bg_color: "${ui_pressed}" }
+                    on_click:
+                      - script.execute: close_light_ctrl
+                    widgets:
+                      - label: { text: "\uE5CD", text_font: font_material_icons, text_color: "${ui_muted}", align: CENTER }
+
+          # Brightness slider card
+          - obj:
+              id: light_ctrl_bright_card
+              styles: style_set_card
+              width: 100%
+              height: 120
+              scrollable: false
+              widgets:
+                - label: { text: "\uE518", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                - label: { text: "Brightness", text_font: font_md, x: 38, y: 2 }
+                - label: { id: light_ctrl_bright_val, text: "100%", text_font: font_lg, align: TOP_RIGHT, y: -8 }
+                - slider:
+                    id: light_ctrl_bright_sl
+                    x: 0
+                    y: 42
+                    width: 100%
+                    height: 40
+                    radius: 20
+                    min_value: 1
+                    max_value: 100
+                    value: 100
+                    indicator: { radius: 20 }
+                    knob: { styles: style_pill_slider_knob }
+                    on_value:
+                      - lvgl.label.update:
+                          id: light_ctrl_bright_val
+                          text: !lambda 'return str_sprintf("%d%%", (int) x);'
+                    on_release:
+                      - script.execute:
+                          id: light_ctrl_set_brightness
+                          pct: !lambda 'return (int) x;'
+
+          # Color temperature slider + presets (auto-hidden if light does not support color_temp)
+          - obj:
+              id: light_ctrl_ct_card
+              styles: style_set_card
+              width: 100%
+              height: 174
+              hidden: true
+              scrollable: false
+              widgets:
+                - label: { text: "\uE430", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 4 }
+                - label: { text: "Colour temperature", text_font: font_md, x: 38, y: 2 }
+                - label: { id: light_ctrl_ct_val, text: "3000 K", text_font: font_md, align: TOP_RIGHT, y: 2 }
+                - slider:
+                    id: light_ctrl_ct_sl
+                    x: 0
+                    y: 42
+                    width: 100%
+                    height: 36
+                    radius: 18
+                    min_value: 2000
+                    max_value: 6500
+                    value: 3000
+                    indicator: { radius: 18 }
+                    knob: { styles: style_pill_slider_knob }
+                    on_value:
+                      - lvgl.label.update:
+                          id: light_ctrl_ct_val
+                          text: !lambda 'return str_sprintf("%d K", ((int) x + 25) / 50 * 50);'
+                    on_release:
+                      - script.execute:
+                          id: light_ctrl_set_ct
+                          kelvin: !lambda 'return ((int) x + 25) / 50 * 50;'
+                - obj:
+                    x: 0
+                    y: 92
+                    width: 100%
+                    height: 44
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: ROW, flex_align_main: SPACE_BETWEEN }
+                    widgets:
+                      - button:
+                          width: 122
+                          height: 42
+                          radius: 21
+                          bg_color: ${ui_card}
+                          pressed: { bg_color: "${ui_pressed}" }
+                          on_click:
+                            - script.execute: { id: light_ctrl_set_ct, kelvin: 2200 }
+                          widgets:
+                            - label: { text: "Candle", text_font: font_caption, align: CENTER }
+                      - button:
+                          width: 122
+                          height: 42
+                          radius: 21
+                          bg_color: ${ui_card}
+                          pressed: { bg_color: "${ui_pressed}" }
+                          on_click:
+                            - script.execute: { id: light_ctrl_set_ct, kelvin: 2700 }
+                          widgets:
+                            - label: { text: "Warm", text_font: font_caption, align: CENTER }
+                      - button:
+                          width: 122
+                          height: 42
+                          radius: 21
+                          bg_color: ${ui_card}
+                          pressed: { bg_color: "${ui_pressed}" }
+                          on_click:
+                            - script.execute: { id: light_ctrl_set_ct, kelvin: 4000 }
+                          widgets:
+                            - label: { text: "Neutral", text_font: font_caption, align: CENTER }
+                      - button:
+                          width: 122
+                          height: 42
+                          radius: 21
+                          bg_color: ${ui_card}
+                          pressed: { bg_color: "${ui_pressed}" }
+                          on_click:
+                            - script.execute: { id: light_ctrl_set_ct, kelvin: 6000 }
+                          widgets:
+                            - label: { text: "Daylight", text_font: font_caption, align: CENTER }
+
+          # RGB color swatches (auto-hidden if light does not support rgb/hs/xy; fixed non-remapped colors)
+          - obj:
+              id: light_ctrl_color_card
+              styles: style_set_card
+              width: 100%
+              height: 124
+              hidden: true
+              scrollable: false
+              widgets:
+                - label: { text: "\uE40A", text_font: font_material_icons, text_color: "${ui_muted}", x: 0, y: 2 }
+                - label: { text: "Colour", text_font: font_md, x: 38, y: 0 }
+                - obj:
+                    x: 0
+                    y: 38
+                    width: 100%
+                    height: 52
+                    bg_opa: TRANSP
+                    scrollable: false
+                    layout: { type: FLEX, flex_flow: ROW, flex_align_main: SPACE_BETWEEN, flex_align_cross: CENTER }
+                    widgets:
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0xFFD6AA, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 255, g: 214, b: 170 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0xFFA834, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 255, g: 168, b: 52 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0xFF6B5E, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 255, g: 107, b: 94 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0xEE6CB2, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 238, g: 108, b: 178 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0xA680FF, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 166, g: 128, b: 255 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0x5AB0FF, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 90, g: 176, b: 255 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0x56D698, on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 86, g: 214, b: 152 } }] }
+                      - button: { width: 52, height: 52, radius: 26, bg_color: 0xF0F6FF, border_width: 1, border_color: "${ui_card_border}", on_click: [{ script.execute: { id: light_ctrl_set_rgb, r: 240, g: 246, b: 255 } }] }

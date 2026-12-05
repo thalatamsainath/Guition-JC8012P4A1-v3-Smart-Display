@@ -1,0 +1,39 @@
+# Full-screen Screen Clean Mode touch-lock overlay (15 s countdown).
+obj:
+  id: clean_scrim
+  x: 0
+  y: 0
+  width: 1280
+  height: 800
+  radius: 0
+  bg_color: ${ui_scrim}
+  bg_opa: COVER
+  hidden: true
+  scrollable: false
+  widgets:
+    - obj:
+        align: CENTER
+        width: SIZE_CONTENT
+        height: SIZE_CONTENT
+        bg_opa: TRANSP
+        clickable: false
+        scrollable: false
+        layout:
+          type: FLEX
+          flex_flow: COLUMN
+          flex_align_cross: CENTER
+          pad_row: 12
+        widgets:
+          - label:
+              text: "Screen clean mode"
+              text_font: font_lg
+              text_color: ${ui_on_dark}
+          - label:
+              text: "Touch locked while you wipe the glass"
+              text_font: font_md
+              text_color: ${ui_muted}
+          - label:
+              id: clean_countdown_lbl
+              text: "15 s"
+              text_font: font_xl
+              text_color: ${ui_peach}

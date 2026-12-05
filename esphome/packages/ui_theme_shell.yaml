@@ -1,0 +1,680 @@
+# "Digital wellness" light theme for the 1280 × 800 Guition display.
+#
+# Tuned for fluid touch response on the ESP32-P4:
+#  * every surface is an opaque fill (PPA-accelerated) — no bg_opa blending over other widgets
+#  * no shadows, blur, grain overlays or looping animations (all are software-rendered in LVGL
+#    and would be redrawn on every frame of a swipe)
+#  * depth comes from pastel tints and 1 px warm hairlines instead of drop shadows
+#  * press feedback is an instant colour swap, which costs nothing extra to draw
+
+substitutions:
+  # Surfaces (warm linen canvas gives crisp tonal separation under borderless white cards)
+  ui_bg: "0xEFEBE2"           # warm linen paper
+  ui_card: "0xFFFFFF"
+  ui_card_border: "0xE4DED4"
+  ui_inset: "0xF2EEE7"
+  ui_pressed: "0xEAE5DC"
+  ui_track: "0xEDEAE4"
+  ui_hairline: "0xE7E5E4"
+  # Pastels
+  ui_sage: "0xDFE9DC"         # slightly deeper than #E8EFE8 so it survives RGB565
+  ui_sage_deep: "0x8DAE90"
+  ui_lavender: "0xEFEDF4"
+  ui_lavender_pressed: "0xE3E0EC"
+  ui_lavender_deep: "0x8478B0"
+  ui_peach: "0xFFB7B2"        # primary accent
+  ui_peach_pressed: "0xF7A49E"
+  ui_peach_soft: "0xFFE6E3"
+  # Text
+  ui_ink: "0x292524"
+  ui_muted: "0x78716C"
+  ui_accent_ink: "0xC25A50"   # coral dark enough to read on paper
+  ui_success: "0x5B8A5E"
+  # One step off ui_accent_ink (identical in RGB565) so the runtime theme can recolour accent and error separately.
+  ui_error: "0xC25A51"
+  # Fixed colours the runtime theme never remaps (theme_palette.h only remaps the tokens above).
+  ui_scrim: "0x1A1716"        # modal backdrops and the clean-mode screen stay dark in both themes
+  ui_on_dark: "0xFDFCFA"      # text on fixed-dark surfaces, switch knobs
+
+font:
+  - file: "gfonts://Outfit@500"
+    id: font_caption
+    size: 16
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Outfit@400"
+    id: font_sm
+    size: 19
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Outfit@500"
+    id: font_md
+    size: 23
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  # Home device button names (fits "Backlight" in a 169 px button).
+  - file: "gfonts://Outfit@500"
+    id: font_btn
+    size: 20
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Outfit@500"
+    id: font_lg
+    size: 34
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Outfit@300"
+    id: font_xl
+    size: 60
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: "gfonts://Outfit@200"
+    id: font_hero
+    size: 112
+    bpp: 4
+    glyphs: ["0123456789:-"]
+  # Large bold digits for the HTC Sense Nightstand flip clock (11 glyphs only).
+  - file: "gfonts://Outfit@500"
+    id: font_flip_clock
+    size: 220
+    bpp: 4
+    glyphs: ["0123456789-"]
+  # Handwritten accent for expressive emphasis only (greeting, small notes).
+  - file: "gfonts://Reenie Beanie@400"
+    id: font_script
+    size: 46
+    bpp: 4
+    # Only the greeting strings set in guition-hub.yaml; add letters here if you change them.
+    glyphs: [" GHRadefghilmnorstvw"]
+  - file: "gfonts://Roboto Mono@400"
+    id: font_mono
+    size: 18
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  # Google Material Icons, pinned to the source font revision.
+  - file: "https://raw.githubusercontent.com/google/material-design-icons/f7bd4f25f3764883717c09a1fd867f560c9a9581/font/MaterialIcons-Regular.ttf"
+    id: font_material_icons
+    size: 25
+    bpp: 4
+    glyphs: ["\uE029", "\uE02B", "\uE04B", "\uE1DB", "\uE405", "\uE570", "\uE5CC", "\uE88A", "\uE16B", "\uEB47", "\uEA45", "\uE0F0", "\uE333", "\uEA48", "\uEA41", "\uF061", "\uEB3B", "\uEFFD", "\uE7FD", "\uE430", "\uEBDB", "\uEFD8", "\uE15B", "\uE145", "\uE8AC", "\uE037", "\uE30E", "\uE32D", "\uE04D", "\uE050", "\uE03D", "\uE8B5", "\uE5D5", "\uE5C4", "\uE5CB", "\uE2C7", "\uE8B6", "\uE002", "\uF04E", "\uE034", "\uE412", "\uE8B8", "\uE5CD", "\uE63E", "\uE648", "\uE322", "\uE913", "\uE925", "\uE518", "\uE40A", "\uE88E", "\uE429", "\uE1AE", "\uEF44", "\uE5C8", "\uEB37", "\uE1C1", "\uEA0B", "\uE9E4", "\uE5CA", "\uE837", "\uE836", "\uF076", "\uE875", "\uE627", "\uE30D", "\uF053", "\uE1A7", "\uE1AA", "\uE1A9", "\uEB2F", "\uE897", "\uE328", "\uE1D8", "\uEBE1", "\uEBD6", "\uEBE4", "\uE73C", "\uE8F4", "\uE8F5", "\uEBBA", "\uE337", "\uE334", "\uE32C", "\uF01F", "\uE51E", "\uEB31", "\uE88B", "\uE202", "\uEBE3", "\uEBDF", "\uE047", "\uE872", "\uE878", "\uE834", "\uE835", "\uE7F4", "\uF02A", "\uF0FF", "\uEF55", "\uE9F4", "\uE9E0", "\uE5DB", "\uE5D8", "\uE838", "\uE335", "\uE9BA", "\uE8D7"]
+  # Small inline icons on Home: presence, humidity, radiator heating.
+  - file: "https://raw.githubusercontent.com/google/material-design-icons/f7bd4f25f3764883717c09a1fd867f560c9a9581/font/MaterialIcons-Regular.ttf"
+    id: font_icons_sm
+    size: 18
+    bpp: 4
+    glyphs: ["\uE51E", "\uE798", "\uEF55", "\uE889", "\uE8AC", "\uE034", "\uE037"]
+
+  - file: "https://raw.githubusercontent.com/google/material-design-icons/f7bd4f25f3764883717c09a1fd867f560c9a9581/font/MaterialIcons-Regular.ttf"
+    id: font_icons_lg
+    size: 48
+    bpp: 4
+    glyphs: ["\uE002", "\uE019", "\uE034", "\uE037", "\uE044", "\uE045", "\uE04B", "\uE2C0", "\uE86C", "\uE63E", "\uE878", "\uE9F4"]
+  # Weather glyphs from Material Symbols (outlined: ESPHome uses the variable font's default instance), pinned.
+  # The one weather icon set for Today, the Home chip and the Nightstand emblem; code points match weather_icons.h.
+  - file: &wx_font "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsOutlined%5BFILL,GRAD,opsz,wght%5D.ttf"
+    id: font_wx
+    size: 26
+    bpp: 4
+    glyphs: &wx_glyphs ["\uE81A", "\uF172", "\uF174", "\uF15C", "\uF61E", "\uF176", "\uF61F", "\uEBDB", "\uE2CD", "\uF61D", "\uF67F", "\uE818", "\uEFD8", "\uF159"]
+  - file: *wx_font
+    id: font_wx_xl
+    size: 76
+    bpp: 4
+    glyphs: *wx_glyphs
+  - file: *wx_font
+    id: font_wx_ns
+    size: 100
+    bpp: 4
+    glyphs: *wx_glyphs
+  # Home device buttons that have no classic Material Icon: floor_lamp, tv_gen.
+  - file: *wx_font
+    id: font_ms_tile
+    size: 25
+    bpp: 4
+    glyphs: ["\uE21E", "\uE830"]
+  - file: *wx_font
+    id: font_wx_drop
+    size: 17
+    bpp: 4
+    glyphs: ["\uE798"]
+  # Current temperature on the Today weather card, sized to the 76 px weather icon.
+  - file: "gfonts://Outfit@300"
+    id: font_wx_temp
+    size: 76
+    bpp: 4
+    glyphs: ["0123456789-°"]
+
+lvgl:
+  id: lvgl_main
+  displays:
+    - main_display
+  touchscreens:
+    - main_touch
+  rotation: 90
+  color_depth: 16
+  # PPA SRM rotation requires x offset and band height to be multiples of 4 RGB565 pixels (default is 2).
+  draw_rounding: 4
+  # 1/8 screen (256 KB) fits in fast internal SRAM (~46 ms full redraws) while PSRAM-backed
+  # Core 0/ESP-Hosted/ISP stacks leave enough internal SRAM for the HW H.264 encoder.
+  buffer_size: 12%
+
+  style_definitions:
+    - id: style_material_card
+      bg_color: ${ui_card}
+      bg_opa: COVER
+      radius: 36
+      border_width: 0
+
+    - id: style_material_inset
+      bg_color: ${ui_inset}
+      bg_opa: COVER
+      radius: 32
+      border_width: 0
+
+    - id: style_material_dialog
+      bg_color: ${ui_card}
+      bg_opa: COVER
+      radius: 40
+      border_width: 1
+      border_color: ${ui_card_border}
+
+    - id: style_prominent_btn
+      bg_color: ${ui_peach}
+      bg_opa: COVER
+      radius: 100
+      border_width: 0
+
+    - id: style_secondary_btn
+      bg_color: ${ui_lavender}
+      bg_opa: COVER
+      radius: 100
+      border_width: 0
+
+    - id: style_light_on
+      bg_color: ${ui_peach_soft}
+      bg_opa: COVER
+      border_color: ${ui_peach}
+
+    - id: style_tab_active
+      bg_color: ${ui_peach}
+      bg_opa: COVER
+      border_width: 0
+
+    # Settings dialog: section cards, segmented controls and side-menu items.
+    - id: style_set_card
+      bg_color: ${ui_inset}
+      bg_opa: COVER
+      radius: 28
+      border_width: 0
+      pad_left: 24
+      pad_right: 24
+      pad_top: 20
+      pad_bottom: 20
+
+    - id: style_seg_track
+      bg_color: ${ui_track}
+      bg_opa: COVER
+      radius: 26
+      border_width: 0
+      pad_all: 4
+
+    - id: style_seg_btn
+      bg_opa: TRANSP
+      radius: 22
+      border_width: 0
+      shadow_width: 0
+
+    - id: style_nav_btn
+      bg_opa: TRANSP
+      radius: 28
+      border_width: 0
+      shadow_width: 0
+      pad_left: 18
+
+    - id: style_nav_btn_active
+      bg_color: ${ui_peach_soft}
+      bg_opa: COVER
+
+    - id: style_pill_slider_knob
+      bg_opa: TRANSP
+      border_width: 0
+      pad_all: 0
+      shadow_width: 0
+
+  theme:
+    switch:
+      radius: 20
+      bg_color: ${ui_track}
+      indicator:
+        radius: 20
+        bg_color: ${ui_track}
+        checked: { bg_color: "${ui_peach}" }
+      knob: { bg_color: "${ui_on_dark}", radius: 16, pad_all: -4 }
+    obj:
+      bg_color: ${ui_bg}
+      border_width: 0
+      pad_all: 0
+    label:
+      text_color: ${ui_ink}
+      text_font: font_md
+    button:
+      bg_color: ${ui_inset}
+      bg_opa: COVER
+      border_width: 0
+      radius: 100
+      shadow_width: 0
+      # Instant tint on touch-down: same draw cost as the idle state.
+      pressed:
+        bg_color: ${ui_pressed}
+        bg_opa: COVER
+    bar:
+      bg_color: ${ui_track}
+      bg_opa: COVER
+      radius: 8
+      anim_duration: 300ms
+      indicator:
+        bg_color: ${ui_sage_deep}
+        bg_opa: COVER
+        radius: 8
+    arc:
+      arc_width: 12
+      arc_color: ${ui_track}
+      arc_rounded: true
+      indicator:
+        arc_width: 12
+        arc_color: ${ui_peach}
+        arc_rounded: true
+      knob:
+        bg_opa: TRANSP
+    slider:
+      bg_color: ${ui_track}
+      bg_opa: COVER
+      radius: 12
+      indicator:
+        bg_color: ${ui_peach}
+        bg_opa: COVER
+        radius: 12
+      knob:
+        bg_color: ${ui_card}
+        bg_opa: COVER
+        border_width: 3
+        border_color: ${ui_peach}
+        pad_all: 6
+        pressed:
+          bg_color: ${ui_peach_soft}
+
+  top_layer:
+    widgets:
+      # No full-width bar: the header floats on the paper background. Tap clock to launch Nightstand mode.
+      - obj:
+          align: TOP_LEFT
+          x: 36
+          y: 12
+          width: 152
+          height: 56
+          bg_opa: TRANSP
+          clickable: true
+          scrollable: false
+          on_click:
+            - script.execute: open_nightstand_manual
+          layout:
+            type: FLEX
+            flex_flow: ROW
+            flex_align_cross: CENTER
+            flex_align_track: CENTER
+            pad_column: 14
+          widgets:
+            - label:
+                id: topbar_clock
+                text: "--:--"
+                text_font: font_md
+            - label:
+                id: topbar_temp
+                text: "--.-°"
+                text_font: font_sm
+                text_color: ${ui_muted}
+
+      # Separate circular Settings button positioned just before Home.
+      - button:
+          id: settings_btn
+          align: TOP_LEFT
+          x: 198
+          y: 10
+          width: 60
+          height: 60
+          radius: 30
+          bg_color: ${ui_card}
+          bg_opa: COVER
+          border_width: 0
+          pressed:
+            bg_color: ${ui_pressed}
+            bg_opa: COVER
+          on_click:
+            - script.execute: open_settings
+          widgets:
+            - label:
+                text: "\uE8B8"
+                text_font: font_material_icons
+                text_color: ${ui_muted}
+                align: CENTER
+
+      # Segmented navigation pill
+      - obj:
+          align: TOP_MID
+          y: 10
+          width: SIZE_CONTENT
+          height: 60
+          bg_color: ${ui_card}
+          bg_opa: COVER
+          radius: 30
+          border_width: 0
+          pad_all: 4
+          scrollable: false
+          layout:
+            type: FLEX
+            flex_flow: ROW
+            pad_column: 0
+            flex_align_main: START
+            flex_align_cross: CENTER
+          widgets:
+            - button:
+                id: tab_btn_today
+                width: SIZE_CONTENT
+                pad_left: 14
+                pad_right: 14
+                height: 52
+                radius: 26
+                bg_opa: TRANSP
+                state:
+                  checked: true
+                checked: &nav_tab_checked
+                  styles: style_tab_active
+                pressed: &nav_tab_pressed
+                  bg_color: ${ui_inset}
+                  bg_opa: COVER
+                layout: &nav_tab_layout
+                  type: FLEX
+                  flex_flow: ROW
+                  flex_align_main: CENTER
+                  flex_align_cross: CENTER
+                  flex_align_track: CENTER
+                  pad_column: 7
+                on_click:
+                  - script.execute:
+                      id: nav_go_to_page
+                      idx: 0
+                widgets:
+                  - label: { text: "\uE878", text_font: font_material_icons }
+                  - label: { text: "Today", text_font: font_sm }
+
+            - button:
+                id: tab_btn_home
+                width: SIZE_CONTENT
+                pad_left: 14
+                pad_right: 14
+                height: 52
+                radius: 26
+                bg_opa: TRANSP
+                checked: *nav_tab_checked
+                pressed: *nav_tab_pressed
+                layout: *nav_tab_layout
+                on_click:
+                  - script.execute:
+                      id: nav_go_to_page
+                      idx: 1
+                widgets:
+                  - label: { text: "\uE88A", text_font: font_material_icons }
+                  - label: { text: "Home", text_font: font_sm }
+
+            - button:
+                id: tab_btn_homelab
+                width: SIZE_CONTENT
+                pad_left: 14
+                pad_right: 14
+                height: 52
+                radius: 26
+                bg_opa: TRANSP
+                checked: *nav_tab_checked
+                pressed: *nav_tab_pressed
+                layout: *nav_tab_layout
+                on_click:
+                  - script.execute:
+                      id: nav_go_to_page
+                      idx: 2
+                widgets:
+                  - label: { text: "\uE1DB", text_font: font_material_icons }
+                  - label: { text: "Homelab", text_font: font_sm }
+
+            - button:
+                id: tab_btn_music
+                width: SIZE_CONTENT
+                pad_left: 14
+                pad_right: 14
+                height: 52
+                radius: 26
+                bg_opa: TRANSP
+                checked: *nav_tab_checked
+                pressed: *nav_tab_pressed
+                layout: *nav_tab_layout
+                on_click:
+                  - script.execute:
+                      id: nav_go_to_page
+                      idx: 3
+                widgets:
+                  - label: { text: "\uE405", text_font: font_material_icons }
+                  - label: { text: "Music", text_font: font_sm }
+
+            - button:
+                id: tab_btn_transit
+                width: SIZE_CONTENT
+                pad_left: 14
+                pad_right: 14
+                height: 52
+                radius: 26
+                bg_opa: TRANSP
+                checked: *nav_tab_checked
+                pressed: *nav_tab_pressed
+                layout: *nav_tab_layout
+                on_click:
+                  - script.execute:
+                      id: nav_go_to_page
+                      idx: 4
+                widgets:
+                  - label: { text: "\uE570", text_font: font_material_icons }
+                  - label: { text: "Transit", text_font: font_sm }
+
+            - button:
+                id: tab_btn_cameras
+                width: SIZE_CONTENT
+                pad_left: 14
+                pad_right: 14
+                height: 52
+                radius: 26
+                bg_opa: TRANSP
+                checked: *nav_tab_checked
+                pressed: *nav_tab_pressed
+                layout: *nav_tab_layout
+                on_click:
+                  - script.execute:
+                      id: nav_go_to_page
+                      idx: 5
+                widgets:
+                  - label: { text: "\uE04B", text_font: font_material_icons }
+                  - label: { text: "Cameras", text_font: font_sm }
+
+      # Live connectivity pill (Wi-Fi, Home Assistant). The companion runs as an HA add-on, so it has no icon of its
+      # own here; its health is still listed in the Connections popover that opens on tap.
+      - button:
+          id: status_pill
+          align: TOP_RIGHT
+          x: -110
+          y: 10
+          width: 148
+          height: 60
+          radius: 30
+          bg_color: ${ui_card}
+          bg_opa: COVER
+          border_width: 0
+          pad_left: 12
+          pad_right: 12
+          pressed:
+            bg_color: ${ui_pressed}
+            bg_opa: COVER
+          on_click:
+            - script.execute: open_conn_info
+          layout:
+            type: FLEX
+            flex_flow: ROW
+            flex_align_main: SPACE_EVENLY
+            flex_align_cross: CENTER
+            flex_align_track: CENTER
+          widgets:
+            # Red camera icon, first in the row, while the built-in camera is powered on (hidden otherwise).
+            - label:
+                id: status_cam_dot
+                text: "\uE04B"
+                text_font: font_material_icons
+                text_color: ${ui_error}
+                hidden: true
+            - label:
+                id: status_icon_wifi
+                text: "\uE63E"
+                text_font: font_material_icons
+                text_color: ${ui_muted}
+            - label:
+                id: status_icon_ha
+                text: "\uE88A"
+                text_font: font_material_icons
+                text_color: ${ui_muted}
+
+      # Compact circular Assist / Mic button (mirrors settings_btn). Tap: talk to Assist. Hold: mute / unmute.
+      # (on_short_click, because LVGL still sends a plain click when a long press is released.)
+      - button:
+          id: assist_btn
+          align: TOP_RIGHT
+          x: -36
+          y: 10
+          width: 60
+          height: 60
+          radius: 30
+          bg_color: ${ui_card}
+          bg_opa: COVER
+          border_width: 0
+          pressed:
+            bg_color: ${ui_pressed}
+            bg_opa: COVER
+          on_short_click:
+            - if:
+                condition:
+                  switch.is_on: mic_mute_switch
+                then:
+                  - lvgl.obj.update:
+                      id: assist_pill
+                      hidden: false
+                      border_color: ${ui_error}
+                  - lvgl.label.update:
+                      id: assist_pill_status
+                      text: "Microphone muted"
+                      text_color: ${ui_error}
+                  - lvgl.label.update:
+                      id: assist_pill_text
+                      text: "Hold the mic button to unmute"
+                  - script.execute:
+                      id: hide_assist_pill
+                      delay_ms: 2500
+                else:
+                  - micro_wake_word.stop:
+                  - voice_assistant.start:
+          on_long_press:
+            - switch.toggle: mic_mute_switch
+          widgets:
+            - label:
+                id: topbar_mic_icon
+                text: "\uE029"
+                text_font: font_material_icons
+                text_color: ${ui_accent_ink}
+                align: CENTER
+
+      # Compact Assist status card under the Assist button: state, then what was heard / the reply.
+      - obj:
+          id: assist_pill
+          styles: style_material_dialog
+          align: TOP_RIGHT
+          x: -36
+          y: 80
+          width: 440
+          height: 76
+          radius: 24
+          border_width: 2
+          border_color: ${ui_peach}
+          hidden: true
+          pad_left: 22
+          pad_right: 22
+          scrollable: false
+          layout:
+            type: FLEX
+            flex_flow: COLUMN
+            flex_align_main: CENTER
+            pad_row: 4
+          widgets:
+            - label:
+                id: assist_pill_status
+                text: "Listening..."
+                text_font: font_caption
+                text_color: ${ui_accent_ink}
+            - label:
+                id: assist_pill_text
+                text: ""
+                text_font: font_md
+                long_mode: DOT
+                width: 396
+
+      - !include overlay_settings.yaml
+      - !include overlay_connections.yaml
+      - !include overlay_light_control.yaml
+      - !include overlay_radiators.yaml
+      - !include overlay_nightstand.yaml
+      - !include overlay_clean.yaml
+      - !include overlay_ota.yaml
+
+  # A single opaque backdrop is cheapest to redraw during a swipe.
+  pages:
+    - id: root_page
+      bg_color: ${ui_bg}
+      bg_opa: COVER
+      scrollable: false
+      widgets:
+        # Swipe between pages underneath the fixed navigation.
+        - tileview:
+            id: main_tileview
+            x: 0
+            y: 0
+            width: 1280
+            height: 800
+            bg_opa: TRANSP
+            scrollbar_mode: "OFF"
+            on_value:
+              - if:
+                  condition:
+                    lambda: 'return !page_slide::is_value_suppressed();'
+                  then:
+                    - lambda: |-
+                        // Pop-ups belong to the Today page; close them when leaving it.
+                        if (tile != id(tile_today)) {
+                          lv_obj_set_hidden(id(today_cal_popup), true);
+                          lv_obj_set_hidden(id(today_todo_popup), true);
+                        }
+                        const std::pair<lv_obj_t *, lv_obj_t *> tabs[] = {
+                          {id(tile_today), id(tab_btn_today)}, {id(tile_home), id(tab_btn_home)},
+                          {id(tile_homelab), id(tab_btn_homelab)}, {id(tile_music), id(tab_btn_music)},
+                          {id(tile_transit), id(tab_btn_transit)}, {id(tile_cameras), id(tab_btn_cameras)},
+                        };
+                        for (auto [page, button] : tabs) lv_obj_set_state(button, LV_STATE_CHECKED, tile == page);
+                    - script.execute: refresh_visible_media
+            tiles:
+              - !include page_0_today.yaml
+              - !include page_1_home.yaml
+              - !include page_2_homelab.yaml
+              - !include page_3_music.yaml
+              - !include page_4_transit_weather.yaml
+              - !include page_5_scrypted.yaml

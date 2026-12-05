@@ -1,0 +1,64 @@
+# Full-screen HTC Sense flip-clock + weather ambient / Nightstand overlay (fixed dark palette).
+obj:
+  id: nightstand_scrim
+  x: 0
+  y: 0
+  width: 1280
+  height: 800
+  radius: 0
+  bg_color: 0x0E0D0C
+  bg_opa: COVER
+  hidden: true
+  clickable: true
+  scrollable: false
+  on_click:
+    - script.execute: close_nightstand
+  widgets:
+    # Flip-clock tiles (Hours / Minutes). htc_flip_clock::install() builds their halves, flap and hinge
+    # (448 x 416, sized in htc_flip_clock.h) and paints them dark or light per the Idle clock setting.
+    - obj: { id: ns_h_tile, x: 172, y: 48, width: 448, height: 416 }
+    - obj: { id: ns_m_tile, x: 660, y: 48, width: 448, height: 416 }
+    # Center colon dots
+    - obj: { x: 634, y: 214, width: 12, height: 12, radius: 6, bg_color: 0x55504B, bg_opa: COVER, border_width: 0, clickable: false }
+    - obj: { x: 634, y: 286, width: 12, height: 12, radius: 6, bg_color: 0x55504B, bg_opa: COVER, border_width: 0, clickable: false }
+    # Weather & indoor status bar below the flip clock
+    - obj:
+        x: 172
+        y: 492
+        width: 936
+        height: 200
+        radius: 40
+        bg_color: 0x1A1816
+        bg_opa: COVER
+        border_width: 1
+        border_color: 0x2F2C29
+        pad_all: 0
+        clickable: false
+        scrollable: false
+        widgets:
+          - label: { id: ns_date_lbl, text: "Loading date…", text_font: font_lg, text_color: 0xE5E0D8, x: 40, y: 34, width: 340, long_mode: DOT }
+          - label: { id: ns_indoor_lbl, text: "${temp_1_name}  ·  --.-°", text_font: font_md, text_color: 0x8E8881, x: 40, y: 94, width: 340, long_mode: DOT }
+          - label: { id: ns_door_lbl, text: "Front door  ·  --", text_font: font_sm, text_color: 0x6E6963, x: 40, y: 140, width: 340, long_mode: DOT }
+          - label: { id: ns_out_temp_lbl, text: "--°", text_font: font_wx_temp, text_color: 0xF4F0E8, align: TOP_RIGHT, x: -40, y: 16 }
+          - label: { id: ns_out_cond_lbl, text: "Outside", text_font: font_lg, text_color: 0xA8A29C, align: BOTTOM_RIGHT, x: -40, y: -30, width: 340, text_align: RIGHT, long_mode: DOT }
+    # Iconic HTC Sense floating circular weather emblem straddling the clock/weather seam
+    - obj:
+        x: 560
+        y: 412
+        width: 160
+        height: 160
+        radius: 80
+        bg_color: 0x22201E
+        bg_opa: COVER
+        border_width: 3
+        border_color: 0x383431
+        clickable: false
+        scrollable: false
+        widgets:
+          - label: { id: ns_weather_icon, text: "\uF15C", text_font: font_wx_ns, text_color: 0xF5CE8D, align: CENTER }
+    - label:
+        text: "Tap anywhere to wake"
+        text_font: font_sm
+        text_color: 0x55504B
+        align: BOTTOM_MID
+        y: -30

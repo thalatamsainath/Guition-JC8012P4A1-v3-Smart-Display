@@ -1,0 +1,238 @@
+# Settings > Network: Wi-Fi scan and join, Bluetooth LE device list, connection details.
+# Widgets: set_sec_5 and net_pw_sheet in ui_theme_shell.yaml. Lists and details rows: net_panel.h.
+
+# Bluetooth LE runs on the ESP32-C6 coprocessor (ESP-Hosted). It stays off until the "Bluetooth" switch is turned
+# on, so the BLE stack's internal RAM is only used when wanted, and it only scans while the Bluetooth page is open
+# (or always, when the Home Assistant proxy is on).
+esp32_ble:
+  id: ble_core
+  enable_on_boot: false
+
+esp32_ble_tracker:
+  id: ble_tracker
+  scan_parameters:
+    continuous: false
+    active: true
+  on_ble_advertise:
+    - then:
+        - lambda: 'net_panel::ble_seen(x);'
+
+bluetooth_proxy:
+  active: false
+
+text_sensor:
+  # Not shown anywhere: having it makes ESPHome keep every network from a scan (not just the configured one)
+  # and enables the scan-results listener net_panel.h uses.
+  - platform: wifi_info
+    scan_results:
+      id: net_scan_results
+      internal: true
+
+switch:
+  - platform: template
+    id: bt_enable_switch
+    name: "Bluetooth"
+    icon: mdi:bluetooth
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: |-
+          id(net_bt_paused) = false;
+          id(ble_core)->enable();
+      - script.execute: net_bt_apply
+    on_turn_off:
+      - switch.turn_off: bt_proxy_switch
+      - lambda: |-
+          id(ble_tracker)->set_scan_continuous(false);
+          id(ble_core)->disable();
+          net_panel::ble_clear();
+      - script.execute: net_refresh
+  - platform: template
+    id: bt_proxy_switch
+    name: "Bluetooth Proxy"
+    icon: mdi:bluetooth-connect
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - switch.turn_on: bt_enable_switch
+      - script.execute: net_bt_apply
+    on_turn_off:
+      - script.execute: net_bt_apply
+
+globals:
+  - id: net_view  # 0 overview, 1 Wi-Fi, 2 Bluetooth, 3 details
+    type: int
+    initial_value: '0'
+  - id: net_pick_ssid  # SSID the password sheet is for (stored by value so a background rescan can't shift it)
+    type: std::string
+    initial_value: '""'
+  - id: net_bt_paused  # Stop pressed on the Bluetooth page
+    type: bool
+    initial_value: 'false'
+
+script:
+  - id: net_show_view
+    parameters:
+      view: int
+    then:
+      - lambda: |-
+          const int v = std::max(0, std::min(3, view));
+          id(net_view) = v;
+          lv_obj_t *views[] = {id(net_v_0), id(net_v_1), id(net_v_2), id(net_v_3)};
+          for (int i = 0; i < 4; i++) lv_obj_set_hidden(views[i], i != v);
+          if (v == 1 && net_panel::scan_stale(60000)) net_panel::scan();
+          if (v == 2) id(net_bt_paused) = false;
+      - script.execute: net_bt_apply
+      - script.execute: net_refresh
+
+  # Scan for BLE devices only when someone can see the list, or all the time for the HA proxy.
+  - id: net_bt_apply
+    then:
+      - lambda: |-
+          const bool on_page = id(settings_open) && id(settings_section) == 5 && id(net_view) == 2 && !id(net_bt_paused);
+          const bool want = id(bt_enable_switch).state && (id(bt_proxy_switch).state || on_page);
+          id(ble_tracker)->set_scan_continuous(want);
+          if (want) {
+            if (id(ble_core)->is_active()) id(ble_tracker)->start_scan_if_idle();
+          } else if (id(ble_tracker)->scan_running()) {
+            id(ble_tracker)->stop_scan();
+          }
+      - script.execute: net_refresh
+
+  - id: net_bt_scan_pressed
+    then:
+      - if:
+          condition:
+            switch.is_off: bt_enable_switch
+          then:
+            - switch.turn_on: bt_enable_switch
+          else:
+            - lambda: 'id(net_bt_paused) = id(ble_tracker)->scan_running();'
+            - script.execute: net_bt_apply
+
+  # Sync the Network section with the current state (every second while Settings shows it).
+  - id: net_refresh
+    then:
+      - lambda: |-
+          if (!id(settings_open) || id(settings_section) != 5) return;
+          const bool bt_on = id(bt_enable_switch).state;
+          const bool bt_active = id(ble_core)->is_active();
+          const bool bt_scanning = bt_active && id(ble_tracker)->scan_running();
+          auto set_sw = [](lv_obj_t *sw, bool on) {
+            if (lv_obj_has_state(sw, LV_STATE_PRESSED)) return;
+            if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+            else lv_obj_remove_state(sw, LV_STATE_CHECKED);
+          };
+          using panel_label::set_text;
+          switch (id(net_view)) {
+            case 0:
+            case 3: {
+              net_panel::refresh_info(id(net_hero_ssid), id(net_hero_sub), id(net_hero_chip_l), id(net_ov_wifi_sub));
+              const bool online = wifi::global_wifi_component->is_connected();
+              lv_obj_set_style_bg_color(id(net_hero_dot), lv_color_hex(online ? ${ui_success} : ${ui_error}), 0);
+              std::string bt;
+              if (!bt_on) bt = "Off";
+              else if (!bt_active) bt = "Starting…";
+              else {
+                const size_t n = net_panel::ble_count(bt_scanning);
+                bt = str_sprintf("On · %u device%s seen", (unsigned) n, n == 1 ? "" : "s");
+              }
+              if (bt_on && id(bt_proxy_switch).state) bt += " · proxy for Home Assistant";
+              set_text(id(net_ov_bt_sub), bt);
+              break;
+            }
+            case 1:
+              net_panel::refresh_wifi(id(net_scan_i), id(net_scan_l), id(net_wifi_count), id(net_cur_i), id(net_cur_name),
+                                      id(net_cur_sub), id(net_cur_chip), id(net_cur_chip_l));
+              break;
+            case 2:
+              set_sw(id(net_bt_sw), bt_on);
+              set_sw(id(net_bpx_sw), id(bt_proxy_switch).state);
+              set_text(id(net_bts_i), bt_scanning ? "\uE047" : "\uE5D5");
+              set_text(id(net_bts_l), !bt_on ? "Turn on" : (bt_scanning ? "Stop" : "Scan"));
+              net_panel::refresh_bt(id(net_bt_count), bt_on, bt_active, bt_scanning);
+              break;
+            default:
+              break;
+          }
+
+  # A network row was tapped: open networks connect straight away, secured ones ask for the password first.
+  - id: net_wifi_pick
+    parameters:
+      idx: int
+    then:
+      - lambda: |-
+          if (net_panel::connecting()) return;
+          const std::string ssid = net_panel::net_ssid(idx);
+          if (ssid.empty()) return;
+          if (!net_panel::net_secure(idx)) {
+            id(net_connect).execute(ssid, std::string());
+            return;
+          }
+          id(net_pick_ssid) = ssid;
+          lv_label_set_text(id(net_pw_title), ("Connect to “" + ssid + "”").c_str());
+          lv_label_set_text(id(net_pw_sub), net_panel::net_summary(idx).c_str());
+          lv_label_set_text(id(net_pw_hint), "Saved on the panel and kept after restarts. If it can’t connect within 30 s, "
+                                             "the panel goes back to the previous network.");
+          lv_obj_set_style_text_color(id(net_pw_hint), lv_color_hex(${ui_muted}), 0);
+          lv_textarea_set_text(id(net_pw_ta), "");
+          lv_textarea_set_password_mode(id(net_pw_ta), true);
+          lv_label_set_text(id(net_pw_eye_l), "\uE8F4");
+          lv_obj_set_hidden(id(net_pw_sheet), false);
+
+  - id: net_pw_close
+    then:
+      - lambda: |-
+          id(net_pick_ssid).clear();
+          lv_textarea_set_text(id(net_pw_ta), "");
+          lv_obj_set_hidden(id(net_pw_sheet), true);
+
+  - id: net_pw_submit
+    then:
+      - lambda: |-
+          const std::string ssid = id(net_pick_ssid);
+          const std::string pw = lv_textarea_get_text(id(net_pw_ta));
+          if (ssid.empty()) {
+            id(net_pw_close).execute();
+            return;
+          }
+          if (pw.size() < 8) {  // WPA2/WPA3 passwords are 8-63 characters
+            lv_label_set_text(id(net_pw_hint), "Wi-Fi passwords are at least 8 characters.");
+            lv_obj_set_style_text_color(id(net_pw_hint), lv_color_hex(${ui_error}), 0);
+            return;
+          }
+          id(net_pw_close).execute();
+          id(net_connect).execute(ssid, pw);
+
+  # Join a network and save it. wifi.configure drops the current connection; if the new one isn't up within
+  # 30 s it puts the previous network back.
+  - id: net_connect
+    parameters:
+      ssid: string
+      password: string
+    then:
+      - if:
+          condition:
+            lambda: 'return !net_panel::connecting();'
+          then:
+            - lambda: |-
+                ESP_LOGI("net_panel", "Joining Wi-Fi network '%s'", ssid.c_str());
+                net_panel::connect_started(ssid);
+            - script.execute: { id: net_show_view, view: 1 }
+            - wifi.configure:
+                ssid: !lambda 'return ssid;'
+                password: !lambda 'return password;'
+                save: true
+                timeout: 30s
+                on_connect:
+                  - lambda: |-
+                      ESP_LOGI("net_panel", "Wi-Fi connected");
+                      net_panel::connect_finished(true);
+                  - script.execute: net_refresh
+                on_error:
+                  - lambda: |-
+                      ESP_LOGW("net_panel", "Couldn't join the new network; back on the previous one");
+                      net_panel::connect_finished(false);
+                  - script.execute: net_refresh
