@@ -1,0 +1,13 @@
+# Install the C6 co-processor image embedded in packages/hardware_jc8012p4a1_v3.yaml (coprocessor_update).
+# The Thread image reports the same version as the stock one (3.1.0), so the update component never offers
+# it on its own: this forces it. Pressing it again just rewrites the same image.
+button:
+  - platform: template
+    name: "Install Thread C6 Firmware"
+    icon: mdi:chip
+    entity_category: config
+    on_press:
+      - logger.log: "Installing the embedded C6 co-processor image"
+      - update.perform:
+          id: coprocessor_update
+          force_update: true

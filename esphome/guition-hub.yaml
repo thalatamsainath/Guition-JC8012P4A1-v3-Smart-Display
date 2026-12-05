@@ -1,0 +1,517 @@
+# Guition JC8012P4A1 v3 homelab and smart-home hub.
+# Modular ESPHome + Native LVGL configuration (ESP32-P4 rev3.2 + PPA accelerated)
+
+substitutions:
+  device_name: "guition-homelab-hub"
+  friendly_name: "Guition Homelab Hub"
+  # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
+  app_version: "1.1.0-beta10"
+
+  # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
+  # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).
+  temp_1_name: "Living room"
+  temp_1_entity: "sensor.living_room_temperature"
+  hum_1_entity: "sensor.living_room_humidity"
+  rad_1_entity: "climate.living_room_radiator"
+  temp_2_entity: "sensor.kitchen_temperature"
+  hum_2_entity: "sensor.kitchen_humidity"
+  rad_2_entity: "climate.kitchen_radiator"
+  temp_3_entity: "sensor.bedroom_temperature"
+  hum_3_entity: "sensor.bedroom_humidity"
+  rad_3_entity: "climate.bedroom_radiator"
+  temp_4_entity: "sensor.guest_bedroom_temperature"
+  hum_4_entity: "sensor.guest_bedroom_humidity"
+  rad_4_entity: "climate.guest_bedroom_radiator"
+  temp_5_entity: "sensor.bathroom_temperature"
+  rad_5_entity: "climate.bathroom_radiator"
+
+  # Status chips and room presence
+  front_door_entity: "binary_sensor.front_door_contact"
+  voc_entity: "sensor.living_room_voc"
+  pm25_entity: "sensor.living_room_pm25"
+  vacuum_entity: "vacuum.robot_vacuum"
+  vacuum_battery_entity: "sensor.robot_vacuum_battery"
+  presence_living_entity: "binary_sensor.living_room_presence"
+  in_bed_entity: "binary_sensor.bed_occupancy"
+  # Outdoor weather for the Nightstand.
+  weather_entity: "weather.forecast_home"
+
+  # Device buttons. 1-7 are dimmable lights (hold for the light popover), 8-9 switches, 10 a script.
+  light_1_name: "Lights"         # Living room
+  light_1_entity: "light.living_room_ceiling_lights"
+  light_2_name: "Ceiling"        # Guest room
+  light_2_entity: "light.guest_bedroom_ceiling_lights"
+  light_3_name: "Lamp"           # Guest room
+  light_3_entity: "light.guest_bedroom_lamp"
+  light_4_name: "Ceiling"        # Bedroom
+  light_4_entity: "light.bedroom_ceiling"
+  light_5_name: "Lamp"           # Bedroom
+  light_5_entity: "light.bedroom_lamp"
+  light_6_name: "Backlight"      # Bedroom TV
+  light_6_entity: "light.tv_backlight"
+  light_7_name: "Lights"         # Kitchen
+  light_7_entity: "light.kitchen_lights"
+  light_8_name: "Light"          # Bathroom
+  light_8_entity: "switch.bathroom_light"
+  light_9_name: "Light"          # Shower
+  light_9_entity: "switch.shower_light"
+  light_10_name: "Air con"       # Living room
+  light_10_entity: "script.toggle_ac"
+
+  # Combi boiler (hallway thermostat) and energy
+  thermostat_entity: "climate.thermostat"
+  # Homelab page: rack and NAS smart plugs and the 24 h rack power feed from guition_energy.yaml.
+  rack_power_entity: "sensor.rack_plug_power"
+  rack_energy_entity: "sensor.rack_plug_energy"
+  nas_power_entity: "sensor.nas_plug_power"
+  rack_power_day_entity: "sensor.guition_rack_power_day"
+  # Template sensor in homeassistant/guition_energy.yaml: "YYYY-MM-DD=kWh,..." for the 7 newest days of
+  # Glow Statistics data (the same source as HA's Energy dashboard).
+  energy_week_entity: "sensor.guition_energy_week"
+
+  # Music Assistant speakers the panel can switch between (Music page "Playing on").
+  # Use the Music Assistant media_player entities. Tapping a speaker makes it the one the
+  # panel controls and moves the queue there if something is playing.
+  music_speaker_1_name: "Living room"
+  music_speaker_1_entity: "media_player.living_room_speaker"
+  music_speaker_2_name: "Bedroom"
+  music_speaker_2_entity: "media_player.bedroom_speaker"
+  music_speaker_3_name: "Kitchen"
+  music_speaker_3_entity: "media_player.kitchen_speaker"
+
+  # Companion base URL (Docker host or the Home Assistant add-on)
+  companion_url: !secret companion_base_url
+
+  # RTSP camera Basic Auth (reuses ota_password by default; point at !secret rtsp_camera_password to separate)
+  rtsp_camera_user: "admin"
+  rtsp_camera_password: !secret ota_password
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  # Includes the MIPI DSI PHY clock fix for ESP32-P4 rev3 hardware.
+  min_version: 2026.9.1
+  # Shows as the firmware version in Home Assistant and in Settings (ESPHOME_PROJECT_VERSION).
+  project:
+    name: guition.homelab-hub
+    version: ${app_version}
+  build_flags:
+    # LVGL's inheritable draw-time colour filter, used by theme_palette.h for the runtime theme and accent.
+    - -DLV_USE_COLOR_FILTER=1
+    # No default-theme style transitions: their in-between colours (e.g. switch track fading to peach) are not
+    # palette values, so the dark-mode filter can't remap them and they flash light for ~80 ms.
+    - -DLV_THEME_DEFAULT_TRANSITION_TIME=0
+  includes:
+    - esphome_member.h
+    - touch_firmware.h
+    - panel_task.h
+    - music_helpers.h
+    - lvgl_pie_blend.h  # ESP32-P4 PIE 128-bit SIMD RGB565 blend handler in IRAM
+    - lvgl_rotation.h   # 90° rotation straight into the framebuffer: guarded PPA, tiled CPU fallback
+    - page_slide.h      # 60 fps Core 0 snapshot-based DMA2D M2M page-slide compositor + swipe gestures
+    - theme_palette.h   # Runtime light/dark theme and accent colour
+    - rail_stops.h
+    - panel_label.h
+    - home_light.h
+    - net_panel.h       # Settings > Network: Wi-Fi scan list, BLE device list, connection details
+    - thread_panel.h    # Settings > Thread: status, mode, neighbours, details, C6 radio
+    - async_image.h     # Core 0 HTTP + JPEGDEC worker so image downloads never block loopTask
+    - async_http.h      # Core 0 HTTP JSON worker so companion API fetches never block loopTask
+    - screen_capture.h  # Live /screen.jpg (P4 HW JPEG encode) & /screen.bmp framebuffer capture over web_server
+    - htc_flip_clock.h  # Split-flap mechanical animation for the HTC Sense Nightstand clock
+    - p4_rtsp_cam.h     # Core 0 on-demand MIPI-CSI + ISP + HW H.264 RTSP server (port 554, video only)
+    - sys_info.h        # Settings > Advanced: firmware slot, NVS, flash and heap figures
+    - weather_icons.h   # One weather icon set (Material Symbols) for Today, Home chip and Nightstand
+    - today_page.h      # Today page: renders /api/today (weather chart, calendar, to-do, notifications)
+  libraries:
+    # JPEG decoder for async_image.h: the same build ESPHome's own image components use.
+    - JPEGDEC=https://github.com/esphome-libs/JPEGDEC#1.8.4-esphome.4
+  on_boot:
+    - priority: -100
+      then:
+        # Take over LVGL's flush for the 90° rotation (see lvgl_rotation.h, docs/performance-experiments.md).
+        - lambda: |-
+            lvgl_pie_blend::install();
+            lvgl_rotation::install(id(lvgl_main));
+            page_slide::install(
+                id(main_tileview),
+                {id(tile_today), id(tile_home), id(tile_homelab), id(tile_music), id(tile_transit), id(tile_cameras)},
+                {id(settings_scrim), id(clean_scrim), id(rail_search_panel), id(rail_train_panel), id(ota_scrim),
+                 id(conn_scrim), id(nightstand_scrim), id(light_ctrl_scrim), id(today_cal_popup), id(today_todo_popup)});
+
+            // Light palette in theme_palette::Token order (the runtime theme recolours these at draw time).
+            theme_palette::install({${ui_bg}, ${ui_card}, ${ui_card_border}, ${ui_inset}, ${ui_pressed}, ${ui_track},
+                                    ${ui_hairline}, ${ui_sage}, ${ui_sage_deep}, ${ui_lavender}, ${ui_lavender_pressed},
+                                    ${ui_lavender_deep}, ${ui_peach}, ${ui_peach_pressed}, ${ui_peach_soft}, ${ui_ink},
+                                    ${ui_muted}, ${ui_accent_ink}, ${ui_success}, ${ui_error}});
+            screen_capture::install();
+            htc_flip_clock::install(id(ns_h_tile), id(ns_m_tile), id(font_flip_clock)->get_lv_font(),
+                                    id(ns_clock_style_select).active_index().value_or(0) == 1);
+            net_panel::init(id(net_wifi_list), id(net_bt_list), id(net_info_l), id(net_info_r),
+                            {id(font_md)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_material_icons)->get_lv_font()},
+                            [](int idx) { id(net_wifi_pick).execute(idx); });
+            thread_panel::init(id(thr_nb_list), id(thr_kv_l), id(thr_kv_r),
+                               {id(font_md)->get_lv_font(), id(font_sm)->get_lv_font(),
+                                id(font_material_icons)->get_lv_font(), id(font_caption)->get_lv_font()});
+            today_page::init(
+                {id(today_hourly), id(today_hourly_line)->obj, id(today_week),
+                 id(today_wx_icon), id(today_wx_temp), id(today_wx_cond), id(today_wx_sub), id(today_wx_note),
+                 {id(today_glance1), id(today_glance2), id(today_glance3)},
+                 {id(today_glance1_icon), id(today_glance2_icon), id(today_glance3_icon)},
+                 {id(today_glance1_title), id(today_glance2_title), id(today_glance3_title)},
+                 {id(today_glance1_sub), id(today_glance2_sub), id(today_glance3_sub)},
+                 id(today_cal_list), id(today_cal_empty), id(today_cal_next), id(today_cal_more),
+                 id(today_todo_list), id(today_todo_empty), id(today_todo_more),
+                 id(today_cal_pop_body), id(today_todo_pop_body), id(today_todo_pop_count), id(today_notif_row)},
+                {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_md)->get_lv_font(),
+                 id(font_material_icons)->get_lv_font(), id(font_wx)->get_lv_font(), id(font_wx_drop)->get_lv_font()},
+                [](const std::string &e, const std::string &u, bool d) { id(today_todo_set).execute(e, u, d); },
+                [](const std::string &n) { id(today_notif_dismiss).execute(n); });
+            if (id(bt_enable_switch).state) id(ble_core)->enable();
+            p4_rtsp_cam::init(id(bus_a)->get_port(), "${rtsp_camera_user}", "${rtsp_camera_password}");
+            p4_rtsp_cam::set_enabled(id(rtsp_camera_switch).state);
+            async_image::init();
+            async_http::init();
+            id(panel_last_touch_ms) = millis();
+        - script.execute:
+            id: panel_wake_backlight
+            pct: !lambda 'return id(panel_brightness);'
+            transition_ms: 250
+            kickstart: true
+        - script.wait: panel_wake_backlight
+        - switch.turn_on: speaker_amp_enable
+        # The GSL touch chip isn't power-cycled by a software/OTA restart, and the driver's 1 ms
+        # reset pulse doesn't recover it (touch only worked after unplugging). Give it a long
+        # hardware reset and re-run its init once the board has settled.
+        - delay: 3s
+        - script.execute: reinit_touch
+
+logger:
+  level: INFO
+  hardware_uart: UART0  # USB_UART bridge, also used for Improv Serial
+
+external_components:
+  # Guition JC8012P4A1 onboard OV02C10 MIPI-CSI sensor driver + ESP32-P4 rev3 IPA tuning JSON.
+  - source:
+      type: git
+      url: https://github.com/chickymonkey/camera_OV02C10_component
+      ref: 633fb95c25d1ad3c4e2379b83767a85fd26cd9c2
+    components: [ov02c10]
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  actions:
+    # Re-initialise the touch controller without a power cycle.
+    - action: reinit_touch
+      then:
+        - script.execute: reinit_touch
+
+ota:
+  - platform: esphome
+    # Inherits api.encryption.key (Noise PSK); drops legacy password auth to save flash/RAM.
+    encryption:
+    on_begin: &ota_on_begin
+      - script.execute: ota_ui_begin
+    on_progress: &ota_on_progress
+      - script.execute:
+          id: ota_ui_progress
+          pct: !lambda 'return static_cast<int>(x + 0.5f);'
+    on_end: &ota_on_end
+      - script.execute: ota_ui_end
+    on_error: &ota_on_error
+      - script.execute: ota_ui_error
+  - platform: web_server
+    on_begin: *ota_on_begin
+    on_progress: *ota_on_progress
+    on_end: *ota_on_end
+    on_error: *ota_on_error
+
+button:
+  - platform: restart
+    id: panel_restart_btn
+    name: "Restart"
+
+# PPA (hardware) display rotation. Turn off to rotate on the CPU only; turning it on also re-arms the PPA
+# after a timeout (see lvgl_rotation.h).
+switch:
+  - platform: template
+    id: ppa_rotation_switch
+    name: "PPA Rotation"
+    icon: mdi:screen-rotation
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - lambda: 'lvgl_rotation::set_ppa_allowed(true);'
+    on_turn_off:
+      - lambda: 'lvgl_rotation::set_ppa_allowed(false);'
+  # ESP32-P4 PIE 128-bit SIMD RGB565 blend handler (see lvgl_pie_blend.h).
+  - platform: template
+    id: pie_blend_switch
+    name: "PIE SIMD Blend"
+    icon: mdi:chip
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - lambda: 'lvgl_pie_blend::set_enabled(true);'
+    on_turn_off:
+      - lambda: 'lvgl_pie_blend::set_enabled(false);'
+
+text_sensor:
+  # Which rotation path is in use, band counts and PPA timeouts (a timeout means the PPA fell back to the CPU).
+  - platform: template
+    name: "Display Rotation"
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return lvgl_rotation::status();'
+  # Last measured 60 fps snapshot page-slide frame rate and PPA 0° blit time.
+  - platform: template
+    name: "Slide Performance"
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: 'return page_slide::last_stats();'
+  # Where LVGL's draw buffer landed: internal SRAM renders noticeably faster than PSRAM.
+  - platform: template
+    name: "Draw Buffer"
+    entity_category: diagnostic
+    update_interval: 1h
+    lambda: |-
+      lv_display_t *d = lv_display_get_default();
+      lv_draw_buf_t *b = d ? lv_display_get_buf_active(d) : nullptr;
+      if (b == nullptr || b->data == nullptr) return std::string("unknown");
+      return str_sprintf("%s, %u KB", esp_ptr_internal(b->data) ? "internal SRAM" : "PSRAM",
+                         (unsigned) (b->data_size / 1024));
+
+safe_mode:
+  num_attempts: 5
+  reboot_timeout: 5min
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+  auth:
+    type: digest
+    username: admin
+    password: !secret ota_password
+
+captive_portal:
+
+improv_serial:
+
+wifi:
+  power_save_mode: NONE
+  ap:
+    ssid: "Guition-Hub-Setup"
+    password: !secret ap_password
+
+time:
+  - platform: homeassistant
+    id: ha_time
+    timezone: "Europe/London"
+    on_time:
+      - seconds: 0
+        then:
+          - lambda: |-
+              using panel_label::set_text;
+              auto now = id(ha_time).now();
+              const auto time = now.strftime("%H:%M");
+              const auto date = now.strftime("%A, %d %B");
+              const char *greeting = now.hour < 5 ? "Rest well" : now.hour < 12 ? "Good morning"
+                                   : now.hour < 18 ? "Good afternoon" : "Good evening";
+              for (auto *label : {id(topbar_clock), id(today_clock)}) set_text(label, time);
+              set_text(id(today_date), date);
+              set_text(id(today_greeting), greeting);
+
+# All companion HTTP JSON & image fetches run off-loop on Core 0 (async_http.h / async_image.h).
+json:
+
+interval:
+  - interval: 16ms
+    then:
+      - lambda: |-
+          if (async_image::has_ready()) {
+            bool failed = false;
+            if (const auto *dsc = async_image::take_ready(async_image::Slot::RADAR)) {
+              id(radar_updated_at) = millis();
+              lv_image_set_src(id(radar_img_widget), dsc);
+            }
+            bool cam_changed = false;
+            if (const auto *dsc = async_image::take_ready(async_image::Slot::CAMERA, nullptr, &cam_changed)) {
+              static std::string last_cam_ts;
+              if (cam_changed || last_cam_ts.empty()) {
+                auto ts = id(ha_time).now().is_valid() ? id(ha_time).now().strftime("%H:%M:%S") : std::string("Just now");
+                if (ts != last_cam_ts) {
+                  last_cam_ts = ts;
+                  lv_label_set_text(id(cam_updated_lbl), ts.c_str());
+                  lv_label_set_text(id(cam_time_lbl), ts.c_str());
+                }
+              }
+              static bool cam_pill_shown = false;
+              if (!cam_pill_shown) {
+                cam_pill_shown = true;
+                lv_obj_set_hidden(id(cam_time_pill), false);
+              }
+              lv_obj_t *target = id(scrypted_cam_widget);
+              if (cam_changed || lv_image_get_src(target) != dsc) {
+                lv_image_set_src(target, dsc);
+              }
+            }
+            if (const auto *dsc = async_image::take_ready(async_image::Slot::ART, &failed)) {
+              id(art_downloading) = false;
+              lv_image_set_src(id(music_album_art), dsc);
+            } else if (failed) {
+              id(art_downloading) = false;
+              id(art_loaded_url) = "";
+            }
+          }
+          if (async_http::has_ready()) {
+            int code = 0;
+            std::string body;
+            if (async_http::take_ready(async_http::Slot::CAM_LIST, code, body)) {
+              id(cam_apply_list).execute(code, body);
+            }
+            if (async_http::take_ready(async_http::Slot::PROXMOX, code, body)) {
+              id(pve_apply).execute(code, body);
+            }
+            if (async_http::take_ready(async_http::Slot::RAIL_BOARD, code, body)) {
+              id(rail_apply_board).execute(code, body);
+            }
+            if (async_http::take_ready(async_http::Slot::RAIL_SEARCH, code, body)) {
+              id(rail_apply_search).execute(code, body);
+            }
+            if (async_http::take_ready(async_http::Slot::RAIL_TRAIN, code, body)) {
+              id(rail_apply_train).execute(code, body);
+            }
+            if (async_http::take_ready(async_http::Slot::MUSIC_BROWSE, code, body)) {
+              id(br_apply).execute(code, body);
+            }
+            if (async_http::take_ready(async_http::Slot::TODAY, code, body)) {
+              if (code == 200 && today_page::apply(body)) id(today_loaded) = true;
+              else ESP_LOGW("today", "fetch failed (%d)", code);
+            }
+          }
+script:
+  - id: reinit_touch
+    mode: single
+    then:
+      - logger.log: {format: "Re-initialising touch controller", level: INFO}
+      # Long hardware reset: hold RST low 50 ms, release, let the chip boot 100 ms.
+      - output.turn_off: touch_reset_line
+      - delay: 50ms
+      - output.turn_on: touch_reset_line
+      - delay: 100ms
+      # Full GSLx680 reference init (halt core, clear, reset, load firmware, start, reset, start),
+      # with the settling delays the stock driver leaves out. Works on a chip that was already
+      # running, unlike the driver's trimmed sequence, which only works from a cold power-on.
+      - lambda: |-
+          auto *t = id(main_touch);
+          auto w = [t](uint8_t reg, uint8_t val, uint32_t ms) { t->write_byte(reg, val); delay(ms); };
+          // clr_reg
+          w(0xe0, 0x88, 20); w(0x80, 0x03, 5); w(0xe4, 0x04, 5); w(0xe0, 0x00, 20);
+          // reset_chip
+          w(0xe0, 0x88, 20); w(0xe4, 0x04, 10);
+          const uint8_t zeros[4] = {0, 0, 0, 0};
+          t->write_bytes(0xbc, zeros, 4); delay(10);
+          // load_fw: 132-byte blocks = [page, 1, 2, 3] + 128 data bytes
+          constexpr size_t BLK = 128 + 4;
+          const auto *firmware = t->*member(touch_firmware::Firmware{});
+          const size_t blocks = t->*member(touch_firmware::FirmwareBlocks{});
+          if (firmware == nullptr || blocks == 0) {
+            ESP_LOGE("touch", "Invalid GSL firmware table");
+            return;
+          }
+          for (size_t i = 0; i < blocks; i++) {
+            const uint8_t *b = firmware + i * BLK;
+            t->write_bytes(0xf0, b, 1);
+            t->write_bytes(0x00, b + 4, 128);
+            if ((i & 15) == 15) App.feed_wdt();
+          }
+          // startup_chip, reset_chip, startup_chip
+          w(0xe0, 0x00, 10);
+          w(0xe0, 0x88, 20); w(0xe4, 0x04, 10);
+          t->write_bytes(0xbc, zeros, 4); delay(10);
+          w(0xe0, 0x00, 10);
+          ESP_LOGI("touch", "GSL init done (%u firmware blocks)", (unsigned) blocks);
+      - logger.log: {format: "Touch controller re-initialised", level: INFO}
+
+  - id: nav_go_to_page
+    parameters:
+      idx: int
+    then:
+      - lambda: 'page_slide::go_to(idx);'
+
+  - id: refresh_visible_media
+    mode: restart
+    then:
+      # Let the 260 ms 60 fps page slide finish before a potentially blocking HTTP request.
+      - delay: 360ms
+      - script.execute: refresh_radar_if_stale
+      - if:
+          condition:
+            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today);'
+          then:
+            - script.execute: today_load
+      - if:
+          condition:
+            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_cameras);'
+          then:
+            # Live view while the Cameras page shows; the camera list is loaded on the first visit.
+            - if:
+                condition:
+                  lambda: 'return !id(cam_list_loaded);'
+                then:
+                  - script.execute: cam_load_list
+            - script.execute: cam_start
+          else:
+            - script.execute: cam_stop
+      - script.execute: refresh_album_art
+      - if:
+          condition:
+            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_transit);'
+          then:
+            - script.execute: rail_load
+      - if:
+          condition:
+            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_homelab);'
+          then:
+            - script.execute: pve_load
+      # Load the library browser the first time the Music page is shown.
+      - if:
+          condition:
+            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_music) && !id(br_loaded);'
+          then:
+            - script.execute: br_load
+
+# Placeholder for the radar, camera and album-art widgets until their first picture arrives. The pictures
+# themselves are downloaded and decoded off the UI loop by async_image.h (Core 0) and swapped in by the 16 ms poll.
+image:
+  - platform: file
+    file: images/blank.png
+    id: image_blank
+    type: RGB565
+    transparency: alpha_channel
+
+packages:
+  hardware: !include packages/hardware_jc8012p4a1_v3.yaml
+  audio_voice: !include packages/audio_voice_assist.yaml
+  homelab: !include packages/homelab.yaml
+  home_entities: !include packages/home_entities.yaml
+  music_entities: !include packages/music_entities.yaml
+  music_browser: !include packages/music_browser.yaml
+  rail_board: !include packages/rail_board.yaml
+  today: !include packages/today.yaml
+  camera_live: !include packages/camera_live.yaml
+  panel_settings: !include packages/panel_settings.yaml
+  network_settings: !include packages/network_settings.yaml
+  thread_settings: !include packages/thread_settings.yaml
+  ui_shell: !include packages/ui_theme_shell.yaml
+  # Installs the embedded C6 co-processor image on demand (the Thread image reports the stock version).
+  c6_firmware: !include packages/c6_firmware.yaml
+  # Optional, experimental: Thread router / border router on the onboard ESP32-C6. Needs the Thread C6
+  # firmware and a thread_tlv secret; see docs/thread.md before uncommenting.
+  # thread: !include packages/thread_router.yaml
+  # Optional: uncomment to add the "Benchmark Redraw" button & "Full Redraw Time" sensor.
+  # benchmark: !include packages/benchmark_redraw.yaml
