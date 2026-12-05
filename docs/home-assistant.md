@@ -1,0 +1,69 @@
+# Home Assistant setup
+
+The panel reads most of its state straight from Home Assistant over the ESPHome native API (lights, climate,
+media players, sensors). Home Assistant needs a few extra pieces from this repo.
+
+## 1. Enable packages
+
+If you don't use packages yet, add this to `configuration.yaml`:
+
+```yaml
+homeassistant:
+  packages: !include_dir_named packages
+```
+
+and create a `packages/` folder next to it.
+
+## 2. Homelab REST sensors
+
+Copy [`homeassistant/rest_sensors.yaml`](../homeassistant/rest_sensors.yaml) to `packages/guition_hub.yaml`.
+
+- It points at the add-on (`http://local-guition-companion:8088`). With the Docker deploy, replace that with
+  `http://<docker-host-ip>:8088`.
+- The Proxmox sensors are named after the hosts in the companion's `proxmox_hosts` (`pve1`, `pve2`, `pve3` in
+  the examples). Rename them to match yours, or delete the ones you don't need.
+- If you set `companion_api_key`, uncomment the `X-API-Key` headers and add `companion_api_key` to `secrets.yaml`.
+
+Restart Home Assistant and check that `sensor.homelab_k8s_summary` and `sensor.homelab_wan_down_mbps` get values.
+
+## 3. Energy chart and rack power (optional)
+
+[`homeassistant/guition_energy.yaml`](../homeassistant/guition_energy.yaml) builds two template sensors:
+
+- `sensor.guition_energy_week`: daily kWh for the Home page's 7-day chart, from a long-term statistic (the
+  example uses `glow_statistics:electricity_consumption`; use whatever your Energy dashboard uses, e.g.
+  `sensor.electricity_meter_energy`).
+- `sensor.guition_rack_power_day`: 24 h of rack power for the Homelab page, from a smart plug
+  (`sensor.rack_plug_power` in the example).
+
+Copy it to `packages/guition_energy.yaml`, change the two source IDs, then reload template entities (Developer
+tools → YAML).
+
+## 4. Doorbell chime (optional)
+
+[`homeassistant/automations.yaml`](../homeassistant/automations.yaml) plays a chime on the panel's speaker when a
+camera sees a person or the doorbell rings. Set your own trigger entity and put a `chime.mp3` in `config/www/`.
+
+## 5. Add the panel
+
+After the first flash ([install-panel.md](install-panel.md)), Home Assistant discovers the panel. Add it with
+the `api_encryption_key` from your `esphome/secrets.yaml`, then:
+
+- **Allow it to perform actions**: Settings → Devices & services → ESPHome → the panel → Configure → *Allow the
+  device to perform Home Assistant actions*. The light tiles, heating, music and vacuum controls need this.
+- **Voice**: pick an Assist pipeline for the panel on its device page. If you use an LLM conversation agent,
+  turn on *Prefer handling commands locally* so "turn off the kitchen lights" is handled by Home Assistant itself.
+
+## Network and firewall
+
+If the panel sits on its own VLAN, allow:
+
+| From | To | Port | Why |
+|---|---|---|---|
+| Home Assistant | panel | 6053/tcp | ESPHome native API (HA connects to the panel) |
+| panel | companion | 8088/tcp | JSON, radar, camera and album-art images |
+| panel | Home Assistant | 8123/tcp (or your HA port) | Media and TTS audio for the speaker |
+| panel | Music Assistant | 8095/tcp | Album art served by Music Assistant |
+| companion | your homelab services | their ports | Proxmox 8006, OPNsense, AdGuard, Synology 5001, Prometheus, Scrypted |
+
+mDNS (or a DHCP reservation) makes discovery and OTA updates easier.
