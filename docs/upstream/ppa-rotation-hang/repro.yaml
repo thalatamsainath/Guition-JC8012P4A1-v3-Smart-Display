@@ -1,0 +1,164 @@
+# Attempted minimal reproduction for the ESP32-P4 LVGL PPA rotation hang. It does NOT reproduce the hang.
+#
+# Board: Guition JC8012P4A1 v3 (ESP32-P4 rev3.2, 800x1280 MIPI-DSI JD9365), stock ESPHome 2026.11.1.
+# LVGL runs with `rotation: 90`, so ESPHome rotates every flushed area with the PPA (ppa_rotate_, blocking).
+# One large round button has its PRESSED state toggled every 300 ms (what a finger press does).
+#
+# Results: button only (v1) ran 565 toggles; this file (v2, plus a 480x640 JPEG online_image re-downloaded every
+# 3 s) ran 662 toggles and 74 downloads in 5 minutes. Neither froze. The full dashboard froze within 1-4 presses.
+#
+# Toggling starts 75 s after boot so a freeze can't trigger an OTA rollback before the image is marked valid.
+# A heartbeat is logged every second; it stops when the loop hangs.
+
+esphome:
+  name: p4-ppa-repro
+  min_version: 2026.11.0
+
+esp32:
+  board: esp32-p4_r3
+  variant: esp32p4
+  cpu_frequency: 360MHz
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: hex
+  speed: 200MHz
+
+esp_ldo:
+  - channel: 3
+    voltage: 2.5V
+
+# Wi-Fi via the on-board ESP32-C6 (ESP-Hosted), only for logs/OTA.
+esp32_hosted:
+  variant: ESP32C6
+  type: sdio
+  reset_pin: 54
+  cmd_pin: 19
+  clk_pin: 18
+  d0_pin: 14
+  d1_pin: 15
+  d2_pin: 16
+  d3_pin: 17
+
+wifi:
+  ap:
+    ssid: "Repro-Fallback"
+
+logger:
+  level: INFO
+  hardware_uart: UART0
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+output:
+  - platform: ledc
+    pin: GPIO23
+    id: backlight_pwm
+    frequency: 5000Hz
+
+light:
+  - platform: monochromatic
+    id: display_backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+
+display:
+  - platform: mipi_dsi
+    id: main_display
+    model: JC8012P4A1-V2
+    reset_pin: GPIO27
+    auto_clear_enabled: false
+    update_interval: never
+
+http_request:
+  timeout: 3s
+  verify_ssl: false
+
+image:
+  - platform: online_image
+    id: photo
+    # Any ~480x640 baseline JPEG on the LAN.
+    url: "http://192.168.1.10:8088/snapshot.jpg"
+    format: JPEG
+    type: RGB565
+    resize: 480x640
+    update_interval: never
+    on_download_finished:
+      - lvgl.image.update:
+          id: photo_widget
+          src: photo
+      - lambda: 'id(downloads)++;'
+
+lvgl:
+  displays:
+    - main_display
+  rotation: 90
+  color_depth: 16
+  buffer_size: 25%
+  pages:
+    - id: main_page
+      bg_color: 0xFDFCF8
+      widgets:
+        - image:
+            id: photo_widget
+            src: photo
+            align: LEFT_MID
+            x: 40
+            width: 480
+            height: 640
+        - button:
+            id: big_button
+            align: CENTER
+            x: 200
+            width: 128
+            height: 128
+            radius: 64
+            bg_color: 0xFFB7B2
+            pressed:
+              bg_color: 0xF7A49E
+            widgets:
+              - label:
+                  text: "PPA"
+                  align: CENTER
+
+globals:
+  - id: toggles
+    type: uint32_t
+    initial_value: '0'
+  - id: downloads
+    type: uint32_t
+    initial_value: '0'
+
+interval:
+  # Heartbeat: stops when the loop task hangs.
+  - interval: 1s
+    then:
+      - logger.log:
+          format: "alive, uptime %us, %u pressed-state toggles, %u image downloads"
+          args: ['millis() / 1000', 'id(toggles)', 'id(downloads)']
+          level: INFO
+  # Re-download and redraw the photo every 3 s.
+  - interval: 3s
+    then:
+      - if:
+          condition:
+            lambda: 'return millis() > 75000;'
+          then:
+            - component.update: photo
+  # Simulate presses: toggle LV_STATE_PRESSED on the big button every 300 ms (after 75 s).
+  - interval: 300ms
+    then:
+      - lambda: |-
+          if (millis() < 75000) return;
+          lv_obj_t *b = id(big_button);
+          if (lv_obj_has_state(b, LV_STATE_PRESSED)) lv_obj_remove_state(b, LV_STATE_PRESSED);
+          else lv_obj_add_state(b, LV_STATE_PRESSED);
+          id(toggles)++;
