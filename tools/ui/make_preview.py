@@ -245,7 +245,12 @@ sample = """
           lv_bar_set_value(id(music_progress), 370, LV_ANIM_OFF);
           lv_label_set_text(id(music_elapsed_lbl), "1:23");
           lv_label_set_text(id(music_duration_lbl), "3:45");
-      - lambda: 'id(sp1_duration).publish_state(225); id(sp1_position).publish_state(83);'
+      - lambda: |-
+          id(sp1_title).publish_state("Weightless");
+          id(sp1_artist).publish_state("Marconi Union");
+          id(sp1_state).publish_state("playing");
+          id(sp1_duration).publish_state(225);
+          id(sp1_position).publish_state(83);
       - lvgl.tileview.select: {id: main_tileview, tile_id: tile_music}
       - script.execute: br_load
       - delay: 4s
@@ -456,6 +461,14 @@ host:
 logger:
   level: INFO
 api:
+# panel_settings.yaml (hardware-only) is not included; its screen-state globals are read by page guards.
+globals:
+  - id: panel_screen_off
+    type: bool
+    initial_value: 'false'
+  - id: nightstand_open
+    type: bool
+    initial_value: 'false'
 time:
   - platform: host
     id: ha_time
