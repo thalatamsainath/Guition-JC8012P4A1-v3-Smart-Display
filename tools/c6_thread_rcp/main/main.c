@@ -12,8 +12,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 static const char *TAG = "guition_c6_cp";
 
@@ -32,7 +30,4 @@ void app_main(void)
     }
 
     ESP_LOGI(TAG, "ESP-Hosted CP: Wi-Fi + BLE + OpenThread RCP");
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
-    }
 }
