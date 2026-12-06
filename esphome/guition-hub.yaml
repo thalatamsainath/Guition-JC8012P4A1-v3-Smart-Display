@@ -5,7 +5,7 @@ substitutions:
   device_name: "guition-homelab-hub"
   friendly_name: "Guition Homelab Hub"
   # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
-  app_version: "1.1.0-beta10"
+  app_version: "1.1.0-beta11"
 
   # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
   # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).
@@ -79,7 +79,7 @@ substitutions:
   music_speaker_3_name: "Kitchen"
   music_speaker_3_entity: "media_player.kitchen_speaker"
 
-  # Companion base URL (Docker host or the Home Assistant add-on)
+  # Companion base URL (HA add-on or host)
   companion_url: !secret companion_base_url
 
   # RTSP camera Basic Auth (reuses ota_password by default; point at !secret rtsp_camera_password to separate)
@@ -137,7 +137,7 @@ esphome:
                 id(main_tileview),
                 {id(tile_today), id(tile_home), id(tile_homelab), id(tile_music), id(tile_transit), id(tile_cameras)},
                 {id(settings_scrim), id(clean_scrim), id(rail_search_panel), id(rail_train_panel), id(ota_scrim),
-                 id(conn_scrim), id(nightstand_scrim), id(light_ctrl_scrim), id(today_cal_popup), id(today_todo_popup)});
+                 id(conn_scrim), id(nightstand_scrim), id(light_ctrl_scrim), id(rad_ctrl_scrim), id(today_cal_popup), id(today_todo_popup)});
 
             // Light palette in theme_palette::Token order (the runtime theme recolours these at draw time).
             theme_palette::install({${ui_bg}, ${ui_card}, ${ui_card_border}, ${ui_inset}, ${ui_pressed}, ${ui_track},
@@ -179,7 +179,6 @@ esphome:
             transition_ms: 250
             kickstart: true
         - script.wait: panel_wake_backlight
-        - switch.turn_on: speaker_amp_enable
         # The GSL touch chip isn't power-cycled by a software/OTA restart, and the driver's 1 ms
         # reset pulse doesn't recover it (touch only worked after unplugging). Give it a long
         # hardware reset and re-run its init once the board has settled.
