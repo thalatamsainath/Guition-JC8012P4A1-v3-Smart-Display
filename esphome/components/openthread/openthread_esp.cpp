@@ -6,9 +6,7 @@
 #include <openthread/tasklet.h>
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
 #include <openthread/platform/infra_if.h>
-#ifdef USE_OPENTHREAD_BORDER_ROUTER
 #include <openthread/border_routing.h>
-#endif
 #endif
 #include "openthread.h"
 
@@ -22,7 +20,7 @@
 #ifdef USE_OPENTHREAD_RCP_HOSTED
 #include "esp_hosted_openthread.h"
 #endif
-#ifdef USE_OPENTHREAD_RCP_UART
+#if defined(USE_OPENTHREAD_RCP_UART) || defined(USE_OPENTHREAD_RCP_HOSTED)
 #include "esp_openthread_spinel.h"
 #endif
 #include "esp_log.h"
@@ -170,22 +168,35 @@ void OpenThreadComponent::ot_main_() {
 #endif
 
 #ifdef USE_OPENTHREAD_RCP_HOSTED
+  // Register non-aborting handlers before esp_openthread_init(): CONFIG_OPENTHREAD_RADIO_SPINEL_CUSTOM
+  // attaches Spinel reset/compatibility wrappers that assert if either callback pointer is null.
+  esp_openthread_set_coprocessor_reset_failure_callback(OpenThreadComponent::hosted_rcp_failure_handler);
+  esp_openthread_set_compatibility_error_callback(OpenThreadComponent::hosted_compatibility_error_handler);
+
   // Guition hub: the C6 only has an 802.15.4 RCP with the Thread co-processor firmware; the stock image
   // answers "not supported". Check first, since a failed init below would abort and reboot the panel.
-  // The hosted link may still be coming up, so link errors are retried for a while.
+  // The hosted link may still be coming up, so link errors are retried in short slices that respect teardown.
   esp_err_t rcp_err = ESP_FAIL;
-  for (int attempt = 0; attempt < 30; attempt++) {
+  for (int attempt = 0; attempt < 150 && this->teardown_stage_ == TeardownStage::TEARDOWN_STAGE_NOT_STARTED; attempt++) {
     rcp_err = esp_hosted_openthread_rcp_query(HOSTED_OPENTHREAD_QUERY_CONFIGURED);
     if (rcp_err == ESP_OK || rcp_err == ESP_ERR_NOT_SUPPORTED) {
       break;
     }
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
+  if (this->teardown_stage_ != TeardownStage::TEARDOWN_STAGE_NOT_STARTED) {
+    this->task_exited_ = true;
+    esp_vfs_eventfd_unregister();
+    this->teardown_stage_ = TeardownStage::TEARDOWN_STAGE_COMPLETED;
+    return;
   }
   if (rcp_err != ESP_OK) {
     this->task_exited_ = true;
     esp_vfs_eventfd_unregister();
     this->teardown_stage_ = TeardownStage::TEARDOWN_STAGE_COMPLETED;
-    this->mark_task_failed_(LOG_STR("C6 co-processor firmware has no OpenThread RCP"));
+    this->mark_task_failed_(rcp_err == ESP_ERR_NOT_SUPPORTED
+                                ? LOG_STR("C6 co-processor firmware has no OpenThread RCP")
+                                : LOG_STR("C6 co-processor OpenThread RCP query failed"));
     return;
   }
 #endif
@@ -318,7 +329,7 @@ void OpenThreadComponent::ot_main_() {
   otIp6SetAddressCallback(instance, nullptr, nullptr);
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
   if (this->border_router_started_) {
-    (void) esp_openthread_border_router_deinit();
+    (void) otBorderRoutingSetEnabled(instance, false);
     this->border_router_started_ = false;
   }
 #endif
@@ -351,6 +362,24 @@ void OpenThreadComponent::mark_task_failed_(const LogString *reason) {
     this->mark_failed();
   });
 }
+
+#ifdef USE_OPENTHREAD_RCP_HOSTED
+void OpenThreadComponent::hosted_rcp_failure_handler() {
+  ESP_LOGE(TAG, "Hosted C6 Thread RCP reset failure; stopping OpenThread");
+  if (auto *comp = global_openthread_component; comp != nullptr) {
+    comp->mark_task_failed_(LOG_STR("Hosted C6 Thread RCP failure"));
+  }
+  (void) esp_openthread_mainloop_exit();
+}
+
+void OpenThreadComponent::hosted_compatibility_error_handler() {
+  ESP_LOGE(TAG, "Hosted C6 Thread RCP version/compatibility error; stopping OpenThread");
+  if (auto *comp = global_openthread_component; comp != nullptr) {
+    comp->mark_task_failed_(LOG_STR("Hosted C6 Thread RCP incompatible"));
+  }
+  (void) esp_openthread_mainloop_exit();
+}
+#endif
 
 #ifdef USE_OPENTHREAD_RCP_UART
 void OpenThreadComponent::rcp_failure_handler() {
@@ -443,7 +472,8 @@ static void backbone_netif_event(struct netif *netif, netif_nsc_reason_t reason,
 }
 
 // Runs in the lwIP task (posted with tcpip_callback, so the caller never waits on it while holding the OpenThread lock)
-static void watch_backbone_netif(void *) {
+static void watch_backbone_netif(void *arg) {
+  const uint32_t bound_index = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(arg));
   esp_netif_t *sta = wifi::global_wifi_component->get_esp_netif_sta();
   auto *netif = sta != nullptr ? static_cast<struct netif *>(esp_netif_get_netif_impl(sta)) : nullptr;
   if (netif == nullptr) {
@@ -451,7 +481,7 @@ static void watch_backbone_netif(void *) {
     return;
   }
   s_backbone_netif = netif;
-  s_backbone_index = netif_get_index(netif);
+  s_backbone_index = bound_index != 0 ? bound_index : netif_get_index(netif);
   static bool registered = false;
   if (!registered) {
     netif_add_ext_callback(&s_backbone_netif_cb, backbone_netif_event);
@@ -566,7 +596,9 @@ void OpenThreadComponent::loop() {
     retry_later(LOG_STR("Border router init failed"));
     return;
   }
-  if (tcpip_callback(watch_backbone_netif, nullptr) != ERR_OK) {
+  uint32_t bound_index = 0;
+  (void) otBorderRoutingGetInfraIfInfo(lock.get_instance(), &bound_index, nullptr);
+  if (tcpip_callback(watch_backbone_netif, reinterpret_cast<void *>(static_cast<uintptr_t>(bound_index))) != ERR_OK) {
     ESP_LOGW(TAG, "Wi-Fi interface not watched: lwIP queue full");
   }
   this->status_clear_error();
@@ -581,14 +613,16 @@ void OpenThreadComponent::loop() {
 otInstance *OpenThreadComponent::get_openthread_instance_() { return esp_openthread_get_instance(); }
 
 InstanceLock InstanceLock::try_acquire(int delay) {
-  if (global_openthread_component == nullptr || !global_openthread_component->is_lock_initialized()) {
+  auto *comp = global_openthread_component;
+  if (comp == nullptr || !comp->is_lock_initialized()) {
     return InstanceLock(false);
   }
-  if (!esp_openthread_lock_acquire(delay)) {
+  if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(delay))) {
     return InstanceLock(false);
   }
-  // The clean-up may have released the lock to a waiter just before deinit destroys it
-  if (global_openthread_component->is_task_exited()) {
+  // teardown() clears global_openthread_component before ot_main_ exits; re-check after acquiring.
+  comp = global_openthread_component;
+  if (comp == nullptr || comp->is_task_exited()) {
     esp_openthread_lock_release();
     return InstanceLock(false);
   }
@@ -597,21 +631,23 @@ InstanceLock InstanceLock::try_acquire(int delay) {
 
 // The lock went away with the task, so waiting for it could never end
 static void abort_if_task_exited() {
-  if (global_openthread_component->is_task_exited()) {
+  auto *comp = global_openthread_component;
+  if (comp == nullptr || comp->is_task_exited()) {
     ESP_LOGE(TAG, "OpenThread task has exited, cannot acquire instance lock");
     abort();
   }
 }
 
 InstanceLock InstanceLock::acquire() {
-  // teardown() clears global_openthread_component before the stack fully stops; a caller
-  // racing teardown would otherwise dereference a null pointer below.
-  if (global_openthread_component == nullptr) {
+  // teardown() clears global_openthread_component before the stack fully stops; capture locally and
+  // re-check after acquiring so a racing teardown cannot dereference a null pointer.
+  auto *comp = global_openthread_component;
+  if (comp == nullptr) {
     ESP_LOGE(TAG, "OpenThread component torn down, cannot acquire instance lock");
     abort();
   }
   // A failed setup() never creates the lock; say so now instead of after the wait below
-  if (global_openthread_component->is_failed() && !global_openthread_component->is_lock_initialized()) {
+  if (comp->is_failed() && !comp->is_lock_initialized()) {
     ESP_LOGE(TAG, "Setup failed, cannot acquire instance lock");
     abort();
   }
@@ -619,7 +655,7 @@ InstanceLock InstanceLock::acquire() {
   // esp_openthread_lock_acquire() will assert-crash if called before esp_openthread_init().
   constexpr uint32_t lock_init_timeout_ms = 10000;
   uint32_t start = millis();
-  while (!global_openthread_component->is_lock_initialized()) {
+  while (!comp->is_lock_initialized()) {
     abort_if_task_exited();
     if (millis() - start > lock_init_timeout_ms) {
       ESP_LOGE(TAG, "OpenThread lock not initialized after %" PRIu32 "ms, aborting", lock_init_timeout_ms);
@@ -628,12 +664,12 @@ InstanceLock InstanceLock::acquire() {
     delay(10);
     esp_task_wdt_reset();
   }
-  while (!esp_openthread_lock_acquire(100)) {
+  while (!esp_openthread_lock_acquire(pdMS_TO_TICKS(100))) {
     abort_if_task_exited();
     esp_task_wdt_reset();
   }
   // The clean-up may have released the lock to this waiter just before deinit destroys it
-  if (global_openthread_component->is_task_exited()) {
+  if (global_openthread_component == nullptr || global_openthread_component->is_task_exited()) {
     esp_openthread_lock_release();
     abort_if_task_exited();
   }

@@ -560,7 +560,6 @@ FILTER_SOURCE_FILES = filter_source_files_from_platform(
         "openthread_esp.cpp": {
             PlatformFramework.ESP32_IDF,
         },
-        "openthread_zephyr.cpp": {PlatformFramework.NRF52_ZEPHYR},
     }
 )
 

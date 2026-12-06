@@ -8,6 +8,9 @@ set(src_dirs
     "src"
     "src/port"
     "src/spinel"
+    "${OT_IDF_DIR}/src"
+    "${OT_IDF_DIR}/src/port"
+    "${OT_IDF_DIR}/src/spinel"
     "${OT_IDF_DIR}/openthread/examples/platforms/utils"
     "${OT_IDF_DIR}/openthread/src/core/api"
     "${OT_IDF_DIR}/openthread/src/core/common"
@@ -28,6 +31,9 @@ set(src_dirs
 )
 
 set(exclude_srcs
+    "${OT_IDF_DIR}/src/esp_openthread_netif_glue.c"
+    "${OT_IDF_DIR}/src/port/esp_openthread_radio_spinel.cpp"
+    "${OT_IDF_DIR}/src/port/esp_openthread_state.c"
     "${OT_IDF_DIR}/openthread/examples/platforms/utils/logging_rtt.c"
     "${OT_IDF_DIR}/openthread/examples/platforms/utils/soft_source_match_table.c"
     "${OT_IDF_DIR}/openthread/src/core/instance/extension_example.cpp"
@@ -37,8 +43,8 @@ set(exclude_srcs
 # Shared UartSpinelInterface is used for both single-stack and multipan.
 # Only one uart transport implementation is linked.
 if(CONFIG_OPENTHREAD_MULTIPAN_HOST_ENABLE)
-    list(APPEND src_dirs "src/spinel_multipan")
-    list(APPEND exclude_srcs "src/spinel/esp_radio_spinel_uart_transport.cpp")
+    list(APPEND src_dirs "${OT_IDF_DIR}/src/spinel_multipan")
+    list(APPEND exclude_srcs "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_transport.cpp")
 endif()
 
 # CLI sources
@@ -54,27 +60,27 @@ endif()
 if(CONFIG_OPENTHREAD_RADIO_NATIVE)
     list(APPEND exclude_srcs
         "src/port/esp_openthread_radio_spinel.cpp"
-        "src/port/esp_spi_spinel_interface.cpp"
-        "src/spinel/esp_radio_spinel.cpp"
-        "src/spinel/esp_radio_spinel_uart_interface.cpp"
-        "src/spinel/esp_radio_spinel_uart_transport.cpp"
+        "${OT_IDF_DIR}/src/port/esp_spi_spinel_interface.cpp"
+        "${OT_IDF_DIR}/src/spinel/esp_radio_spinel.cpp"
+        "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_interface.cpp"
+        "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_transport.cpp"
         "src/spinel/esp_radio_spinel_custom.cpp")
 elseif(CONFIG_OPENTHREAD_RADIO_SPINEL_UART OR
         CONFIG_OPENTHREAD_RADIO_SPINEL_SPI OR
         CONFIG_OPENTHREAD_RADIO_SPINEL_CUSTOM)
     list(APPEND exclude_srcs
-        "src/port/esp_openthread_radio.c"
-        "src/port/esp_openthread_sleep.c")
+        "${OT_IDF_DIR}/src/port/esp_openthread_radio.c"
+        "${OT_IDF_DIR}/src/port/esp_openthread_sleep.c")
     if(NOT CONFIG_OPENTHREAD_MULTIPAN_HOST_ENABLE)
-        list(APPEND exclude_srcs "src/spinel/esp_radio_spinel.cpp")
+        list(APPEND exclude_srcs "${OT_IDF_DIR}/src/spinel/esp_radio_spinel.cpp")
     endif()
     if(CONFIG_OPENTHREAD_RADIO_SPINEL_SPI OR CONFIG_OPENTHREAD_RADIO_SPINEL_CUSTOM)
         list(APPEND exclude_srcs
-            "src/spinel/esp_radio_spinel_uart_interface.cpp"
-            "src/spinel/esp_radio_spinel_uart_transport.cpp")
+            "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_interface.cpp"
+            "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_transport.cpp")
     endif()
     if(CONFIG_OPENTHREAD_RADIO_SPINEL_UART OR CONFIG_OPENTHREAD_RADIO_SPINEL_CUSTOM)
-        list(APPEND exclude_srcs "src/port/esp_spi_spinel_interface.cpp")
+        list(APPEND exclude_srcs "${OT_IDF_DIR}/src/port/esp_spi_spinel_interface.cpp")
     endif()
     if(CONFIG_OPENTHREAD_RADIO_SPINEL_UART OR CONFIG_OPENTHREAD_RADIO_SPINEL_SPI)
         list(APPEND exclude_srcs "src/spinel/esp_radio_spinel_custom.cpp")
@@ -82,19 +88,19 @@ elseif(CONFIG_OPENTHREAD_RADIO_SPINEL_UART OR
 elseif(CONFIG_OPENTHREAD_RADIO_154_NONE)
     list(APPEND exclude_srcs
         "src/port/esp_openthread_radio_spinel.cpp"
-        "src/port/esp_spi_spinel_interface.cpp"
-        "src/spinel/esp_radio_spinel.cpp"
-        "src/spinel/esp_radio_spinel_uart_interface.cpp"
-        "src/spinel/esp_radio_spinel_uart_transport.cpp"
+        "${OT_IDF_DIR}/src/port/esp_spi_spinel_interface.cpp"
+        "${OT_IDF_DIR}/src/spinel/esp_radio_spinel.cpp"
+        "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_interface.cpp"
+        "${OT_IDF_DIR}/src/spinel/esp_radio_spinel_uart_transport.cpp"
         "src/spinel/esp_radio_spinel_custom.cpp"
-        "src/port/esp_openthread_radio.c"
-        "src/port/esp_openthread_sleep.c")
+        "${OT_IDF_DIR}/src/port/esp_openthread_radio.c"
+        "${OT_IDF_DIR}/src/port/esp_openthread_sleep.c")
 endif()
 
 # TREL
 if(NOT CONFIG_OPENTHREAD_RADIO_TREL)
     list(APPEND exclude_srcs
-        "src/port/esp_openthread_trel.c")
+        "${OT_IDF_DIR}/src/port/esp_openthread_trel.c")
 endif()
 
 # Border router
@@ -113,39 +119,39 @@ endif()
 # NCP vendor hook
 if(CONFIG_OPENTHREAD_NCP_VENDOR_HOOK)
     list(APPEND src_dirs
-        "src/ncp")
+        "${OT_IDF_DIR}/src/ncp")
     if(CONFIG_OPENTHREAD_RCP_UART OR CONFIG_OPENTHREAD_RCP_USB_SERIAL_JTAG)
         list(APPEND exclude_srcs
-            "src/ncp/esp_openthread_ncp_spi.cpp")
+            "${OT_IDF_DIR}/src/ncp/esp_openthread_ncp_spi.cpp")
     elseif(CONFIG_OPENTHREAD_RCP_SPI)
         list(APPEND exclude_srcs
-            "src/ncp/esp_openthread_ncp_hdlc.cpp")
+            "${OT_IDF_DIR}/src/ncp/esp_openthread_ncp_hdlc.cpp")
     endif()
 endif()
 
 # Optional features
 if(NOT CONFIG_OPENTHREAD_DNS64_CLIENT)
     list(APPEND exclude_srcs
-        "src/esp_openthread_dns64.c")
+        "${OT_IDF_DIR}/src/esp_openthread_dns64.c")
 endif()
 
 if(NOT CONFIG_OPENTHREAD_PLATFORM_NETIF)
     list(APPEND exclude_srcs
-        "src/esp_openthread_lwip_netif.c"
+        "${OT_IDF_DIR}/src/esp_openthread_lwip_netif.c"
         "src/esp_openthread_netif_glue.c")
 endif()
 
 if(NOT CONFIG_FREERTOS_USE_TICKLESS_IDLE)
     list(APPEND exclude_srcs
-        "src/port/esp_openthread_sleep.c")
+        "${OT_IDF_DIR}/src/port/esp_openthread_sleep.c")
 endif()
 
 if(NOT CONFIG_OPENTHREAD_PLATFORM_MSGPOOL_MANAGEMENT)
     list(APPEND exclude_srcs
-        "src/port/esp_openthread_messagepool.c")
+        "${OT_IDF_DIR}/src/port/esp_openthread_messagepool.c")
 endif()
 
 if(NOT CONFIG_OPENTHREAD_RCP_SPINEL_CONSOLE)
     list(APPEND exclude_srcs
-        "src/ncp/esp_openthread_ncp_console.cpp")
+        "${OT_IDF_DIR}/src/ncp/esp_openthread_ncp_console.cpp")
 endif()

@@ -95,6 +95,10 @@ class OpenThreadComponent final : public Component {
 #ifdef USE_OPENTHREAD_RCP_UART
   static void rcp_failure_handler();
 #endif
+#ifdef USE_OPENTHREAD_RCP_HOSTED
+  static void hosted_rcp_failure_handler();
+  static void hosted_compatibility_error_handler();
+#endif
 
  protected:
   /** Apply Link Mode settings (incl poll period).
@@ -137,7 +141,7 @@ class OpenThreadComponent final : public Component {
 #endif
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
   std::atomic<bool> mainloop_running_{false};
-  bool border_router_started_{false};
+  std::atomic<bool> border_router_started_{false};
   bool backbone_up_{false};  // what the stack was told about the infra interface last
   bool border_routing_wanted_{true};
   bool border_routing_paused_{false};  // started once, Border Routing Manager switched off for Router mode

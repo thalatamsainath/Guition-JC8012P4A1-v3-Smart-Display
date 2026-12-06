@@ -12,6 +12,7 @@
 
 #include "esp_check.h"
 #include "esp_openthread_common_macro.h"
+#include "esp_openthread_platform.h"
 #include "esp_radio_spinel.h"
 #include "esp_vfs_eventfd.h"
 #include "common/code_utils.hpp"
@@ -76,7 +77,9 @@ esp_err_t CustomSpinelInterface::Enable(const esp_openthread_transport_config_t 
     ESP_RETURN_ON_FALSE((transport_config.transport_tx != nullptr) && (transport_config.transport_rx != nullptr),
                         ESP_ERR_INVALID_ARG, ESP_SPINEL_LOG_TAG, "transport callbacks invalid");
 
-    m_rx_buffer = static_cast<uint8_t *>(heap_caps_malloc(ESP_OPENTHREAD_TRANSPORT_BUFFER_SIZE, MALLOC_CAP_8BIT));
+    m_rx_buffer = static_cast<uint8_t *>(
+        heap_caps_malloc_prefer(ESP_OPENTHREAD_TRANSPORT_BUFFER_SIZE, 2, esp_openthread_get_alloc_caps(),
+                                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     if (m_rx_buffer == NULL) {
         return ESP_ERR_NO_MEM;
     }

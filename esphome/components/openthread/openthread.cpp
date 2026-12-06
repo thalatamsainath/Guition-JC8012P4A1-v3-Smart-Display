@@ -17,8 +17,8 @@
 #include "esphome/core/log.h"
 
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
+#include <openthread/border_routing.h>
 #include "esp_err.h"
-#include "esp_openthread_border_router.h"
 #endif
 
 ESPHOME_LOG_TAG(TAG, "openthread");
@@ -93,8 +93,8 @@ void OpenThreadComponent::on_state_changed(otChangedFlags flags, void *context) 
 
 // Gets the off-mesh routable address
 std::optional<otIp6Address> OpenThreadComponent::get_omr_address() {
-  // A failed setup never creates the lock, and acquire() would abort waiting for it
-  if (this->is_failed())
+  // A failed or uninitialized setup has no usable lock, and acquire() would block/abort waiting for it.
+  if (this->is_failed() || !this->is_lock_initialized() || this->is_task_exited())
     return {};
   InstanceLock lock = InstanceLock::acquire();
   return this->get_omr_address_(lock);
@@ -303,9 +303,9 @@ bool OpenThreadComponent::teardown() {
         otIp6SetAddressCallback(instance, nullptr, nullptr);
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
         if (this->border_router_started_) {
-          if (const esp_err_t err = esp_openthread_border_router_deinit(); err != ESP_OK) {
-            ESP_LOGW(TAG, "Failed to deinitialize OpenThread Border Router: %s", esp_err_to_name(err));
-          }
+          // Do not call esp_openthread_border_router_deinit(): it frees state its netif receive task still uses
+          // and load-faults in handle_netif_receive_task. Disabling the Border Routing Manager stops RS/RA cleanly.
+          (void) otBorderRoutingSetEnabled(instance, false);
           this->border_router_started_ = false;
         }
 #endif

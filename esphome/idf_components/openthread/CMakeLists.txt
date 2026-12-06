@@ -8,13 +8,31 @@ if(${idf_target} STREQUAL "linux")
     return() # This component is not supported by the POSIX/Linux simulator
 endif()
 
+function(_ot_mirror_idf_headers src_subdir dst_dir)
+    file(MAKE_DIRECTORY "${dst_dir}")
+    file(GLOB _hdrs "${OT_IDF_DIR}/${src_subdir}/*")
+    foreach(_hdr IN LISTS _hdrs)
+        if(NOT IS_DIRECTORY "${_hdr}")
+            get_filename_component(_name "${_hdr}" NAME)
+            if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/${src_subdir}/${_name}")
+                file(REMOVE "${dst_dir}/${_name}")
+            else()
+                configure_file("${_hdr}" "${dst_dir}/${_name}" COPYONLY)
+            endif()
+        endif()
+    endforeach()
+endfunction()
+
 if(CONFIG_OPENTHREAD_ENABLED OR CONFIG_IDF_DOC_BUILD OR CONFIG_OPENTHREAD_SPINEL_ONLY)
+    _ot_mirror_idf_headers("include" "${CMAKE_CURRENT_BINARY_DIR}/ot_idf_include")
     set(public_include_dirs
         "include"
+        "${CMAKE_CURRENT_BINARY_DIR}/ot_idf_include"
         "${OT_IDF_DIR}/openthread/include")
 endif()
 
 if(CONFIG_OPENTHREAD_ENABLED)
+    _ot_mirror_idf_headers("private_include" "${CMAKE_CURRENT_BINARY_DIR}/ot_idf_private_include")
     set(private_include_dirs
         "${OT_IDF_DIR}/openthread/examples/platforms"
         "${OT_IDF_DIR}/openthread/src"
@@ -24,7 +42,8 @@ if(CONFIG_OPENTHREAD_ENABLED)
         "${OT_IDF_DIR}/openthread/src/lib/hdlc"
         "${OT_IDF_DIR}/openthread/src/lib/spinel"
         "${OT_IDF_DIR}/openthread/src/ncp"
-        "private_include")
+        "private_include"
+        "${CMAKE_CURRENT_BINARY_DIR}/ot_idf_private_include")
 
     if(CONFIG_OPENTHREAD_FTD)
         include(srcs_ftd_mtd.cmake)
@@ -33,11 +52,11 @@ if(CONFIG_OPENTHREAD_ENABLED)
         include(srcs_ftd_mtd.cmake)
         set(device_type "OPENTHREAD_MTD=1")
     elseif(CONFIG_OPENTHREAD_RADIO)
-        include(srcs_radio.cmake)
+        include("${OT_IDF_DIR}/srcs_radio.cmake")
         set(device_type "OPENTHREAD_RADIO=1")
     endif()
 elseif(CONFIG_OPENTHREAD_SPINEL_ONLY)
-    include(srcs_spinel.cmake)
+    include("${OT_IDF_DIR}/srcs_spinel.cmake")
 endif()
 
 if(CONFIG_OPENTHREAD_HEADER_CUSTOM)
@@ -72,7 +91,7 @@ if(CONFIG_OPENTHREAD_FTD OR CONFIG_OPENTHREAD_MTD)
                            INCLUDE_DIRS "${public_include_dirs}"
                            PRIV_INCLUDE_DIRS "${private_include_dirs}"
                            REQUIRES esp_netif lwip esp_driver_uart driver
-                           LDFRAGMENTS linker.lf
+                           LDFRAGMENTS "${OT_IDF_DIR}/linker.lf"
                            PRIV_REQUIRES console esp_coex esp_event esp_partition esp_timer
                                          ieee802154 mbedtls nvs_flash esp_psram)
 elseif(CONFIG_OPENTHREAD_RADIO)
@@ -81,7 +100,7 @@ elseif(CONFIG_OPENTHREAD_RADIO)
                            INCLUDE_DIRS "${public_include_dirs}"
                            PRIV_INCLUDE_DIRS "${private_include_dirs}"
                            REQUIRES esp_netif lwip esp_driver_uart driver
-                           LDFRAGMENTS linker.lf
+                           LDFRAGMENTS "${OT_IDF_DIR}/linker.lf"
                            PRIV_REQUIRES console esp_coex esp_event esp_partition esp_timer
                                          ieee802154 mbedtls nvs_flash esp_psram)
 elseif(CONFIG_OPENTHREAD_SPINEL_ONLY)
@@ -90,7 +109,7 @@ elseif(CONFIG_OPENTHREAD_SPINEL_ONLY)
                            INCLUDE_DIRS "${public_include_dirs}"
                            PRIV_INCLUDE_DIRS "${private_include_dirs}"
                            REQUIRES esp_netif lwip esp_driver_uart driver
-                           LDFRAGMENTS linker.lf
+                           LDFRAGMENTS "${OT_IDF_DIR}/linker.lf"
                            PRIV_REQUIRES console esp_coex esp_event esp_partition esp_timer
                                          ieee802154 mbedtls nvs_flash esp_psram)
 else()
@@ -99,7 +118,7 @@ else()
     idf_component_register(INCLUDE_DIRS "${public_include_dirs}"
                            PRIV_INCLUDE_DIRS "${private_include_dirs}"
                            REQUIRES esp_netif lwip esp_driver_uart driver
-                           LDFRAGMENTS linker.lf
+                           LDFRAGMENTS "${OT_IDF_DIR}/linker.lf"
                            PRIV_REQUIRES console esp_coex esp_event esp_partition esp_timer
                                          ieee802154 mbedtls nvs_flash esp_psram)
 endif()
