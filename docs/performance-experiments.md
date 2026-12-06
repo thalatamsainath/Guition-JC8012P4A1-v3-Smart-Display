@@ -30,10 +30,10 @@ Measured optimization log for the **Guition JC8012P4A1 v3** homelab dashboard. E
 | 11 | L2 cache PSRAM autoload (`Cache_Enable_L2_Cache_Autoload`) | `1 × 250 KB` SRAM (8 bands) | **49.6 ms** *(vs 49.5 ms off)* | 35.7 ms | 13.9 ms | 0.0 ms | **Reverted** |
 | 12 | PIE 128-bit SIMD solid fill (`lvgl_pie_blend.h`) + 250 MHz PSRAM | `1 × 250 KB` SRAM (8 bands) | **45.8 ms** (45.2) | **31.9 ms** *(blend 8.4)* | **13.8 ms** | **0.0 ms** | **Kept (Live)** |
 | 13 | Core 0 snapshot page-slide compositor (`page_slide.h`, DMA2D M2M 128B) | `2 × 2.0 MB` PSRAM snapshots | **60.0 fps** *(10.8–11.6 ms blit/f)* | **0.0 ms** *(during slide)* | **0.0 ms** | **11.0 ms** *(DMA2D 0°)* | **Kept (Live)** |
-| 14 | Core 0 async JSON worker (`async_http.h`, removed blocking `http_request`) | `16 KB` PSRAM rx buf (6 slots) | **0 ms UI stall** *(1,261 ms Proxmox, 248 ms Transit on Core 0)* | — | — | — | **Kept (Live)** |
-| 15 | `kodediy/kode-sdk` `sdkconfig` pass (`SPIRAM_MEMTEST=n`, flash yield 10ms/5t, `LV_COLOR_MIX_ROUND_OFS=128`) | `1 × 250 KB` SRAM | **Faster boot + smoother flash writes** | — | — | — | **Kept (Live)** *(reverted `ONLY_IF_NECESSARY`)* |
+| 14 | Core 0 async JSON worker (`async_http.h`, removed blocking `http_request`) | `16 KB` PSRAM rx buf (6 slots originally; now 8 with Today & Health) | **0 ms UI stall** *(1,261 ms cold `/api/homelab`, 248 ms Transit on Core 0)* | — | — | — | **Kept (Live)** |
+| 15 | `kodediy/kode-sdk` `sdkconfig` pass (`SPIRAM_MEMTEST=n`, flash yield 10ms/5t, `LV_COLOR_MIX_ROUND_OFS=128`) | `1 × 250 KB` SRAM | **Faster boot + smoother flash writes** | — | — | — | **Kept (Live)** *(reverted `ONLY_IF_NECESSARY`; `DFLT_TASK_FROM_SPIRAM` re-enabled later)* |
 
-**Net result:** Full-screen Home redraw dropped from **152.9 ms → 45.8 ms** settled (best **45.2 ms**, **~3.3× faster**), page transitions jumped from **18.6–25.9 fps → locked 60.0 fps** across all 5 pages via Core 0 DMA2D M2M snapshot compositing, and **all** companion HTTP image and JSON requests (**~659 ms** camera fetch, **1,261 ms** cold Proxmox fetch, **248–374 ms** Transit fetch, **~3.6 ms** HW JPEG live video) now run completely off `loopTask` on Core 0 with **0 HTTP stall warnings**.
+**Net result:** Full-screen Home redraw dropped from **152.9 ms → 45.8 ms** settled (best **45.2 ms**, **~3.3× faster**), page transitions jumped from **18.6–25.9 fps → locked 60.0 fps** across the 6-page dashboard via Core 0 DMA2D M2M snapshot compositing, and **all** companion HTTP image and JSON requests (**~659 ms** camera fetch, **1,261 ms** cold `/api/homelab` fetch, **248–374 ms** Transit fetch, **~3.6 ms** HW JPEG live video) now run completely off `loopTask` on Core 0 with **0 HTTP stall warnings**.
 
 ---
 
@@ -191,10 +191,10 @@ Because the native MIPI-DSI framebuffer (`dpi_fb`) is `800×1280` portrait RGB56
 
 ### 14. Off-Loop Core 0 Async JSON Worker (`async_http.h`, Kept)
 
-All 6 remaining companion JSON endpoints (`/api/cameras`, `/api/proxmox`, `/api/rail/board`, `/api/stations`, `/api/rail/train`, `/api/music/browse`) previously ran via ESPHome's synchronous `http_request.get` on `loopTask` (Core 1), blocking LVGL and touch for `250–1,260 ms` whenever the companion had a cold query or slow response.
+All companion JSON endpoints (`/api/cameras`, `/api/homelab` — originally `/api/proxmox` — `/api/rail/board`, `/api/stations`, `/api/rail/train`, `/api/music/browse`, plus `/healthz` and `/api/today` added later) previously ran or would run via synchronous `http_request.get` on `loopTask` (Core 1), blocking LVGL and touch for `250–1,260 ms` whenever the companion had a cold query or slow response.
 
-- **Implementation ([`esphome/async_http.h`](../esphome/async_http.h)):** Dedicated Core 0 FreeRTOS worker (priority 2, 6 KB stack, single 16 KB PSRAM receive buffer) with 6 coalescing slots, per-slot sequence numbers to discard stale in-flight responses, and a single atomic `ready_mask` polled in the existing 16 ms Core 1 interval. Removed ESPHome's `http_request:` component completely (explicitly declaring `json:`).
-- **Live verification (`192.168.1.50`):** Full 5-page sweep logged `proxmox HTTP 200 (303 B) in 1261 ms on Core 0` and `rail_board HTTP 200 (1148 B) in 248 ms / 99 ms on Core 0` with **0 HTTP `loopTask` stall warnings**, **0 bytes heap/PSRAM drift** (`115,748 B` / `19,281,568 B`), and locked **60.0 fps** (`19 f in 316 ms`, `10.9–11.6 ms` blit) across every transition.
+- **Implementation ([`esphome/async_http.h`](../esphome/async_http.h)):** Dedicated Core 0 FreeRTOS worker (priority 2, 6 KB stack, single PSRAM receive buffer per active request) with 8 coalescing slots, per-slot sequence numbers to discard stale in-flight responses, and an atomic `ready_mask` polled in the existing 16 ms Core 1 interval. Removed ESPHome's `http_request:` component completely (explicitly declaring `json:`).
+- **Live verification (`192.168.1.50`):** Initial 5-page sweep logged `HTTP 200 (303 B) in 1261 ms on Core 0` and `rail_board HTTP 200 (1148 B) in 248 ms / 99 ms on Core 0` with **0 HTTP `loopTask` stall warnings**, **0 bytes heap/PSRAM drift** (`115,748 B` / `19,281,568 B`), and locked **60.0 fps** (`19 f in 316 ms`, `10.9–11.6 ms` blit) across every transition.
 
 ### 15. `kodediy/kode-sdk` & `KodeOS` ESP32-P4 Audit + `sdkconfig` Pass (Partial Keep)
 
@@ -204,10 +204,10 @@ Audited all 26 repositories in `kodediy` (`kode-sdk` and `KodeOS`, targeting ESP
   - **`CONFIG_SPIRAM_MEMTEST: "n"`:** Skips walking all 32 MB of PSRAM on every reboot (~1 s faster boot/OTA restart).
   - **`CONFIG_SPI_FLASH_ERASE_YIELD_DURATION_MS: "10"` & `CONFIG_SPI_FLASH_ERASE_YIELD_TICKS: "5"`:** Breaks flash erase bursts into 10 ms chunks with 5 ms yields so LVGL/MIPI-DSI stays smoother during NVS/OTA writes.
   - **`CONFIG_LV_COLOR_MIX_ROUND_OFS: "128"`:** Rounds RGB565 alpha/font blends half-up instead of truncating down (matches LVGL 9.5 default, 0 CPU cost).
-- **Tested & reverted (`CONFIG_ESP_HOSTED_HOST_CP_RESET_STRATEGY_ONLY_IF_NECESSARY: "y"` + `CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM: "y"`):**
+- **Tested & reverted (`CONFIG_ESP_HOSTED_HOST_CP_RESET_STRATEGY_ONLY_IF_NECESSARY: "y"`):**
   - On live OTA reboot, `ONLY_IF_NECESSARY` left the ESP32-C6 coprocessor stuck in its pre-reboot SDIO session (Wi-Fi stayed disconnected until a cold power-cycle).
   - Auditing `kode-sdk/components/kdrv/radio/src/kdrv_radio.c` (`radio_c5_decide()`) explained why it works for Kode: they still hard-reset their C5 in C on every normal boot, and only skip the reset during controlled `kodeOS ↔ app` handovers by cleanly parking the slave (`esp_hosted_deinit()` + custom `kode_slave_c5` firmware) and writing a magic handover note to an LP/RTC scratch register. Stock ESPHome `App.safe_reboot()` has no slave-parking protocol, so `ALWAYS` reset must be kept.
-  - Even if `DFLT_TASK_FROM_SPIRAM` were enabled alone (~16–24 KB of task stacks), DIRAM fragmentation (~260 KB + ~120 KB blocks) still prevents allocating two contiguous `160 KB` SRAM ping-pong draw buffers.
+  - Note: `CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM: "y"` was later re-enabled on its own in [`hardware_jc8012p4a1_v3.yaml`](../esphome/packages/hardware_jc8012p4a1_v3.yaml) to keep `esp_hosted` task stacks out of internal SRAM (even though DIRAM fragmentation still prevents allocating two contiguous `160 KB` SRAM ping-pong draw buffers).
 
 ## Hardware & Framework Findings (Evaluated & Intentionally Skipped)
 

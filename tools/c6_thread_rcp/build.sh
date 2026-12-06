@@ -102,7 +102,13 @@ BIN="$HERE/build/guition_c6_thread_rcp.bin"
 SIZE=$(stat -f %z "$BIN" 2>/dev/null || stat -c %s "$BIN")
 # esp_app_desc_t.version is 0x30 bytes into the image; ESPHome compares it with the version the C6 reports
 VERSION=$(dd if="$BIN" bs=1 skip=48 count=32 2>/dev/null | tr -d '\0')
-SHA=$(shasum -a 256 "$BIN" | cut -d' ' -f1)
+if command -v shasum >/dev/null 2>&1; then
+  SHA=$(shasum -a 256 "$BIN" | cut -d' ' -f1)
+elif command -v sha256sum >/dev/null 2>&1; then
+  SHA=$(sha256sum "$BIN" | cut -d' ' -f1)
+else
+  die "neither shasum nor sha256sum is installed"
+fi
 echo "Image: $SIZE bytes, slot: $SLOT_LIMIT bytes, free: $((SLOT_LIMIT - SIZE)) bytes, version: $VERSION"
 echo "SHA-256: $SHA"
 [ "$SIZE" -le "$SLOT_LIMIT" ] || die "image does not fit the update slot"
@@ -121,6 +127,6 @@ echo "Copied to ${OUT#"$REPO"/}"
 
 # The panel's update.esp32_hosted pins the image hash; ESPHome refuses to build when it differs
 HW_YAML="$REPO/esphome/packages/hardware_jc8012p4a1_v3.yaml"
-if [ -f "$HW_YAML" ] && ! grep -q "$SHA" "$HW_YAML"; then
+if [ -f "$HW_YAML" ] && ! grep -Eq "^[[:space:]]*sha256:[[:space:]]*['\"]?${SHA}['\"]?([[:space:]]|$)" "$HW_YAML"; then
   echo "warning: set sha256: $SHA under update.esp32_hosted in ${HW_YAML#"$REPO"/}" >&2
 fi

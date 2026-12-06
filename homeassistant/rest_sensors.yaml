@@ -1,7 +1,8 @@
-# Drop into Home Assistant's packages/ folder (e.g. packages/guition_hub.yaml)
-# URLs use the companion add-on's hostname (local-guition-companion). With the Docker deploy instead,
-# replace every local-guition-companion:8088 with 192.168.1.20:8088.
-# Polls homelab metrics every 15 s. Legacy transit sensors use a separate 60 s poll.
+# Optional legacy REST sensors for Home Assistant (superseded by direct panel-to-companion HTTP fetches
+# on the Homelab and Transit pages; core panel actions now live in homeassistant/rest_commands.yaml).
+# Drop into Home Assistant's packages/ folder only if you still want these HA entities populated.
+# URLs use the companion add-on's hostname (local-guition-companion). With a Docker deploy instead,
+# replace every local-guition-companion:8088 with your companion host:port (e.g. 192.168.1.20:8088).
 
 rest:
   - resource: "http://local-guition-companion:8088/api/homelab"
@@ -129,27 +130,3 @@ rest:
       - name: "Transit Row 4"
         unique_id: transit_row_4
         value_template: "{{ value_json.row4 }}"
-
-# If COMPANION_API_KEY is set in the companion's .env, uncomment the headers block on each rest_command
-# and define `companion_api_key` in Home Assistant's secrets.yaml.
-rest_command:
-  guition_wake_synology:
-    url: "http://local-guition-companion:8088/api/actions/upsnap/wake-nas"
-    method: POST
-    # headers:
-    #   X-API-Key: !secret companion_api_key
-  guition_shutdown_synology:
-    url: "http://local-guition-companion:8088/api/actions/synology/shutdown"
-    method: POST
-    # headers:
-    #   X-API-Key: !secret companion_api_key
-  guition_pause_adguard:
-    url: "http://local-guition-companion:8088/api/actions/adguard/pause?minutes=15"
-    method: POST
-    # headers:
-    #   X-API-Key: !secret companion_api_key
-  guition_resume_adguard:
-    url: "http://local-guition-companion:8088/api/actions/adguard/resume"
-    method: POST
-    # headers:
-    #   X-API-Key: !secret companion_api_key

@@ -14,11 +14,11 @@ the radar image and live camera MJPEG. As an add-on, Home Assistant installs, up
 5. Point the panel and Home Assistant at it:
    - panel `esphome/secrets.yaml`: `companion_base_url: "http://<home-assistant-ip>:8088"`, then reflash.
    - Firewall: if the panel is on its own VLAN, allow it to reach Home Assistant on port 8088.
-   - Home Assistant: `homeassistant/rest_sensors.yaml` already uses the add-on's hostname
-     (`local-guition-companion:8088`).
+   - Home Assistant: `homeassistant/rest_commands.yaml` (and optional `rest_sensors.yaml`) already uses
+     the add-on's hostname (`local-guition-companion:8088`).
 
-To update later, run the deploy script again, then **Rebuild** the add-on (bump `version` in `config.yaml`
-if you want Home Assistant to offer it as an update instead).
+To update later, run `tools/version.sh set X.Y.Z[-betaN]` if you want Home Assistant to offer a version bump
+as an update, run the deploy script again, then **Rebuild** (or **Update**) the add-on.
 
 ## Configuration notes
 

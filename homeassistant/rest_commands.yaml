@@ -1,0 +1,29 @@
+# Drop into Home Assistant's packages/ folder (e.g. packages/guition_commands.yaml).
+# Required by the Homelab page buttons (Synology wake/shutdown and AdGuard pause/resume).
+# URLs use the companion add-on's hostname (local-guition-companion). If deploying externally via Docker,
+# replace local-guition-companion:8088 with your companion host:port (e.g. 192.168.1.20:8088).
+#
+# If COMPANION_API_KEY is set in the companion configuration/.env, uncomment the headers block on each
+# rest_command and define `companion_api_key` in Home Assistant's secrets.yaml.
+
+rest_command:
+  guition_wake_synology:
+    url: "http://local-guition-companion:8088/api/actions/upsnap/wake-nas"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
+  guition_shutdown_synology:
+    url: "http://local-guition-companion:8088/api/actions/synology/shutdown"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
+  guition_pause_adguard:
+    url: "http://local-guition-companion:8088/api/actions/adguard/pause?minutes=15"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key
+  guition_resume_adguard:
+    url: "http://local-guition-companion:8088/api/actions/adguard/resume"
+    method: POST
+    # headers:
+    #   X-API-Key: !secret companion_api_key

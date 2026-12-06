@@ -14,17 +14,21 @@ homeassistant:
 
 and create a `packages/` folder next to it.
 
-## 2. Homelab REST sensors
+## 2. Homelab buttons (REST commands)
 
-Copy [`homeassistant/rest_sensors.yaml`](../homeassistant/rest_sensors.yaml) to `packages/guition_hub.yaml`.
+Copy [`homeassistant/rest_commands.yaml`](../homeassistant/rest_commands.yaml) to `packages/guition_commands.yaml`.
+The Homelab page's Synology wake / shut down and AdGuard pause / resume buttons call these.
 
-- It points at the add-on (`http://local-guition-companion:8088`). With the Docker deploy, replace that with
+- They point at the add-on (`http://local-guition-companion:8088`). With the Docker deploy, replace that with
   `http://<docker-host-ip>:8088`.
-- The Proxmox sensors are named after the hosts in the companion's `proxmox_hosts` (`pve1`, `pve2`, `pve3` in
-  the examples). Rename them to match yours, or delete the ones you don't need.
 - If you set `companion_api_key`, uncomment the `X-API-Key` headers and add `companion_api_key` to `secrets.yaml`.
 
-Restart Home Assistant and check that `sensor.homelab_k8s_summary` and `sensor.homelab_wan_down_mbps` get values.
+Restart Home Assistant (or reload REST commands) and check that the `rest_command.guition_*` actions exist.
+
+The panel fetches the Homelab, Today and Rail data from the companion directly, so it needs no REST sensors.
+[`homeassistant/rest_sensors.yaml`](../homeassistant/rest_sensors.yaml) is optional: add it only if you want the
+homelab numbers as Home Assistant entities (for history or your own dashboards). Its Proxmox sensors are named
+after the hosts in the companion's `proxmox_hosts` (`pve1`, `pve2`, `pve3` in the examples).
 
 ## 3. Energy chart and rack power (optional)
 

@@ -4,16 +4,16 @@ automation:
   - alias: "Guition Hub - Doorbell Chime"
     description: "Play a subtle chime on the panel's onboard ES8311 speaker when Scrypted detects a doorbell press or person"
     mode: restart
-    trigger:
-      - platform: state
+    triggers:
+      - trigger: state
         # Replace with your Scrypted person/doorbell binary_sensor in Home Assistant
         entity_id: binary_sensor.front_door_person_detected
         to: "on"
-    action:
+    actions:
       - action: media_player.play_media
         target:
           entity_id: media_player.guition_homelab_hub_panel_speaker
         data:
-          media_content_id: "http://192.168.1.10/local/chime.mp3"
+          media_content_id: "/local/chime.mp3"
           media_content_type: "music"
           announce: true

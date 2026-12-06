@@ -117,7 +117,7 @@ in `.env` (`HA_TOKEN`). In the add-on, list options take one entry per line. In 
 ### Security
 
 `companion_api_key`: when set, the `POST` action endpoints need an `X-API-Key` header. Uncomment the matching
-headers in `homeassistant/rest_sensors.yaml` if you use it. The companion is meant for your LAN only. Don't
+headers in `homeassistant/rest_commands.yaml` (and `rest_sensors.yaml` if you use it). The companion is meant for your LAN only. Don't
 expose port 8088 to the internet.
 
 ## Running the tests

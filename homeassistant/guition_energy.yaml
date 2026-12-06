@@ -1,6 +1,10 @@
 # Drop into Home Assistant's packages/ folder as packages/guition_energy.yaml.
 # Daily electricity use for the panel's 7-day Energy chart, and 24 h rack power for the Homelab page.
 #
+# Customize: replace `glow_statistics:electricity_consumption` (energy statistic) and
+# `sensor.rack_plug_power` (rack smart-plug power sensor) below
+# with your own Home Assistant statistic/sensor IDs if yours differ.
+#
 # Source: the Glow Statistics integration's long-term statistic glow_statistics:electricity_consumption, the same
 # one HA's Energy dashboard uses. recorder.get_statistics returns each day's kWh (period: day, type: change).
 # Glow data lags a day or two, so the newest entry is often yesterday or earlier and may be a partial day.

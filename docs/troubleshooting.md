@@ -46,8 +46,11 @@ Then make sure the panel can reach the companion's port (VLAN firewall) and that
 `secrets.yaml` is right. The companion's log (add-on *Log* tab, or `docker logs guition-companion`) names the
 service that failed.
 
-**Homelab tiles stay at zero.** The REST sensors in Home Assistant aren't updating. Check
-`sensor.homelab_k8s_summary` in Developer tools. The Kubernetes tile needs `prometheus_url`.
+**Homelab tiles stay at zero.** The panel reads them from `/api/homelab` on the companion: check that URL
+returns data. The Kubernetes tile needs `prometheus_url`.
+
+**Homelab buttons do nothing.** Copy `homeassistant/rest_commands.yaml` into Home Assistant (see
+[home-assistant.md](home-assistant.md#2-homelab-buttons-rest-commands)) and check its URLs point at the companion.
 
 **Album art is missing.** Set `ha_base_url` on the companion, and allow the panel to reach Music Assistant's
 port 8095.

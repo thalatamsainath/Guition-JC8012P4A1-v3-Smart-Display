@@ -12,10 +12,29 @@ shift
 user="${HA_SSH_USER:-root}"
 src="$(cd "$(dirname "$0")/../companion" && pwd)"
 
-# Never ship the Docker .env (secrets live in the add-on's options) or local caches.
+# Never ship local env files, tests, or Python caches into the add-on bundle.
+target="$host"
+[[ "$target" == *@* ]] || target="$user@$host"
+
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$src" \
-  --exclude='__pycache__' --exclude='.DS_Store' --exclude='.env' --exclude='tests' \
+  --exclude='__pycache__' --exclude='*.pyc' --exclude='.DS_Store' \
+  --exclude='.env' --exclude='.env.*' --exclude='.pytest_cache' --exclude='.venv' --exclude='tests' \
   -cf - . |
-  ssh "$@" "$user@$host" "set -e; root=/local_apps; [ -d \$root ] || root=/addons; dest=\$root/guition_companion; mkdir -p \$dest && find \$dest -mindepth 1 -delete && tar xf - -C \$dest && echo \"Copied to \$dest\""
+  ssh "$@" "$target" 'set -e
+    if [ -d /local_apps ]; then root=/local_apps
+    elif [ -d /addons ]; then root=/addons
+    else echo "Neither /local_apps nor /addons exists on target host" >&2; exit 1
+    fi
+    dest="$root/guition_companion"
+    rm -rf "$dest.new" "$dest.old"
+    mkdir -p "$dest.new"
+    if ! tar xf - -C "$dest.new"; then
+      rm -rf "$dest.new"
+      exit 1
+    fi
+    [ ! -e "$dest" ] || mv "$dest" "$dest.old"
+    mv "$dest.new" "$dest"
+    rm -rf "$dest.old"
+    echo "Copied to $dest"'
 
 echo "In Home Assistant: Apps (Add-ons) store > Check for updates, then install or Rebuild Guition Companion."

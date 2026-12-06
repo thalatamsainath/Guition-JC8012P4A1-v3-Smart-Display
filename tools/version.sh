@@ -16,6 +16,14 @@ panel_file=esphome/guition-hub.yaml
 addon_file=companion/config.yaml
 app_file=companion/app/version.py
 
+cleanup() { rm -f "$panel_file.bak" "$addon_file.bak"; }
+trap cleanup EXIT
+
+usage() {
+  echo "Usage: $0 [set X.Y.Z[-betaN]]" >&2
+  exit 2
+}
+
 valid() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta[0-9]+)?$ ]]; }
 
 write_all() {
@@ -24,15 +32,23 @@ write_all() {
   sed -i.bak -E "s/^(  app_version: )\"[^\"]*\"/\1\"$v\"/" "$panel_file"
   sed -i.bak -E "s/^version: \"[^\"]*\"/version: \"$v\"/" "$addon_file"
   printf '# Written by tools/version.sh from VERSION; do not edit by hand.\n__version__ = "%s"\n' "$v" > "$app_file"
-  rm -f "$panel_file.bak" "$addon_file.bak"
 }
 
-if [[ "${1:-}" == "set" ]]; then
-  v="${2:?usage: $0 set X.Y.Z[-betaN]}"
-  valid "$v" || { echo "Not X.Y.Z or X.Y.Z-betaN: $v" >&2; exit 2; }
-  write_all "$v"
-  echo "Version set to $v"
-fi
+case "${1:-}" in
+  "")
+    [ $# -eq 0 ] || usage
+    ;;
+  set)
+    [ $# -eq 2 ] || usage
+    v="$2"
+    valid "$v" || { echo "Not X.Y.Z or X.Y.Z-betaN: $v" >&2; exit 2; }
+    write_all "$v"
+    echo "Version set to $v"
+    ;;
+  *)
+    usage
+    ;;
+esac
 
 v="$(tr -d '[:space:]' < VERSION)"
 valid "$v" || { echo "VERSION is not X.Y.Z or X.Y.Z-betaN: $v" >&2; exit 1; }
