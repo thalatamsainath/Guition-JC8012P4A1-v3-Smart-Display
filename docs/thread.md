@@ -18,8 +18,9 @@ firmware image and an ESP-IDF build, and it is newer and less tested than the re
 
 ## Requirements
 
-- ESPHome **2026.11.x** (the IDF override must match its ESP-IDF version, 5.5.6). Other versions will need
-  `idf_components/openthread` refreshed. See its README.
+- ESPHome **2026.11.x** (the IDF override must match its ESP-IDF version, 5.5.6). With any other ESP-IDF
+  version the build stops with an error naming both versions; `idf_components/openthread` then needs
+  refreshing. See its README.
 - To build the C6 image: git, CMake, Ninja and **Python 3.11+** (ESP-IDF master needs it). About 3 GB of disk
   for ESP-IDF.
 - Your Thread network's **active dataset** (Home Assistant → Settings → Devices & services → Thread → ⓘ on the
