@@ -3,15 +3,18 @@
 
 // ESP32-P4 PIE 128-bit SIMD custom RGB565 blend handler for LVGL 9.
 //
-// Accelerates unmasked full-opacity solid RGB565 fills (mask == nullptr, opa >= LV_OPA_MAX)
-// using 128-bit PIE vector stores (esp.vldbc.16.ip + 4x unrolled esp.vst.128.ip -> 32 pixels /
-// 64 bytes per iteration, cutting solid fills from 3.8 -> 1.8 ms on the 1280x800 dashboard).
-// Masked and translucent fills delegate directly to LVGL's scalar 32-bit fast path, which
-// outperformed a custom PIE masked loop on narrow anti-aliased glyph strips (6.6 vs 8.2 ms).
-// Runs from IRAM so blend calls never incur PSRAM instruction-cache misses.
+// Accelerates unmasked RGB565 color fills completely from IRAM:
+//   1. Solid fills (mask == nullptr, opa >= LV_OPA_MAX): 4x unrolled 128-bit PIE
+//      vector stores (32 pixels / 64 bytes per iteration; 4.2 -> 2.1 ms on 1280x800).
+//   2. Translucent fills (mask == nullptr, opa < LV_OPA_MAX): 8-pixel 128-bit PIE QACC
+//      constant-alpha RB+G blend (verified via boot self_test).
+// Masked fills delegate directly to LVGL's scalar 32-bit fast path, which outperformed
+// custom PIE masked loops on both narrow glyphs and rounded corners (5.2 vs 6.3-8.2 ms).
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 
 #include "esp_attr.h"
 #include "esphome/core/log.h"
@@ -32,8 +35,22 @@ inline bool &IRAM_ATTR enabled_flag() {
   return en;
 }
 
+inline bool &IRAM_ATTR opa_ok_flag() {
+  static bool ok = false;
+  return ok;
+}
+
+// Bit-exact match for LVGL's LV_COLOR_MIX_16_TO_16_PREPARED:
+// fg_prep = (color16 | (color16 << 16)) & 0x07E0F81FU.
+static inline uint16_t IRAM_ATTR mix_rgb565_scalar(uint32_t fg_prep, uint16_t bg, uint32_t a) {
+  const uint32_t bg_prep = (static_cast<uint32_t>(bg) | (static_cast<uint32_t>(bg) << 16)) & 0x07E0F81FU;
+  const uint32_t a5 = (a + 4U) >> 3;
+  const uint32_t res = ((((fg_prep - bg_prep) * a5) >> 5) + bg_prep) & 0x07E0F81FU;
+  return static_cast<uint16_t>((res >> 16) | res);
+}
+
 // Fast 128-bit PIE solid RGB565 span fill. Assumes q0 already holds 8x color16.
-// Note: esp.vst.128.ip requires a compressed base register (x8..x15), so pin the pointer to a0 (x10).
+// Note: esp.vst.128.ip requires a PIE-capable AR (a0..a5, s0..s1, s8..s11, t3..t6), so pin pointers explicitly.
 inline void IRAM_ATTR fill_span_pie_q0(uint16_t *dst, int32_t count, uint16_t color16, uint32_t c32) {
   // Align to 16 bytes (8 RGB565 pixels) for esp.vst.128.ip
   while (count > 0 && (reinterpret_cast<uintptr_t>(dst) & 15U) != 0) {
@@ -73,6 +90,147 @@ inline void IRAM_ATTR fill_span_pie_q0(uint16_t *dst, int32_t count, uint16_t co
   }
 }
 
+struct PieBlendConsts {
+  uint16_t fg_rb;
+  uint16_t fg_g;
+  uint16_t mask_rb;
+  uint16_t mask_g;
+  uint16_t four;
+  int16_t neg3;
+  uint16_t thirty2;
+  uint16_t a5;
+  uint16_t inva5;
+  uint16_t pad;
+};
+
+static inline PieBlendConsts IRAM_ATTR make_consts(uint16_t color16, uint16_t a5 = 0) {
+  return {
+      static_cast<uint16_t>(color16 & 0xF81FU),
+      static_cast<uint16_t>(color16 & 0x07E0U),
+      0xF81FU,
+      0x07E0U,
+      4U,
+      -3,
+      32U,
+      a5,
+      static_cast<uint16_t>(32U - a5),
+      0U,
+  };
+}
+
+// 128-bit PIE translucent unmasked fill: processes 8 pixels/iter using QACC RB+G blend (SAR = 5).
+static __attribute__((noinline)) void IRAM_ATTR fill_opa_pie(uint16_t *dest_u16, int32_t w, int32_t h,
+                                                            int32_t dest_stride, uint16_t color16, uint8_t opa) {
+  const uint32_t a5 = (static_cast<uint32_t>(opa) + 4U) >> 3;
+  if (a5 == 0) return;
+  if (a5 >= 32U) {
+    const uint32_t c32 = static_cast<uint32_t>(color16) | (static_cast<uint32_t>(color16) << 16);
+    register const uint16_t *cptr asm("a0") = &color16;
+    asm volatile("esp.vldbc.16.ip q0, %0, 0\n" : "+r"(cptr) : "m"(color16) : "memory");
+    if (dest_stride == w * 2) {
+      fill_span_pie_q0(dest_u16, w * h, color16, c32);
+    } else {
+      for (int32_t y = 0; y < h; y++) {
+        fill_span_pie_q0(dest_u16, w, color16, c32);
+        dest_u16 = reinterpret_cast<uint16_t *>(reinterpret_cast<uint8_t *>(dest_u16) + dest_stride);
+      }
+    }
+    return;
+  }
+
+  const uint32_t fg_prep = (static_cast<uint32_t>(color16) | (static_cast<uint32_t>(color16) << 16)) & 0x07E0F81FU;
+  const PieBlendConsts c = make_consts(color16, static_cast<uint16_t>(a5));
+  {
+    register const uint16_t *cp asm("a0") = &c.fg_rb;
+    asm volatile(
+        "esp.vldbc.16.ip q4, %0, 2\n"   // fg_rb
+        "esp.vldbc.16.ip q5, %0, 2\n"   // fg_g
+        "esp.vldbc.16.ip q6, %0, 2\n"   // 0xF81F
+        "esp.vldbc.16.ip q7, %0, 8\n"   // 0x07E0, advance to a5 (+8 = 4 halfwords)
+        "esp.vldbc.16.ip q0, %0, 2\n"   // a5
+        "esp.vldbc.16.ip q1, %0, 0\n"   // 32 - a5
+        : "+r"(cp)
+        : "m"(c)
+        : "memory");
+  }
+
+  if (dest_stride == w * 2) {
+    w *= h;
+    h = 1;
+  }
+
+  register const uint32_t sh5 asm("a4") = 5;
+  for (int32_t y = 0; y < h; y++) {
+    uint16_t *dp_cur = dest_u16;
+    int32_t n = w;
+    while (n > 0 && (reinterpret_cast<uintptr_t>(dp_cur) & 15U) != 0) {
+      *dp_cur = mix_rgb565_scalar(fg_prep, *dp_cur, opa);
+      dp_cur++;
+      n--;
+    }
+    int32_t n8 = n >> 3;
+    if (n8 > 0) {
+      register uint16_t *dp asm("a0") = dp_cur;
+      while (n8-- > 0) {
+        asm volatile(
+            "esp.vld.128.ip     q2, %0, 0\n"
+            "esp.andq           q3, q2, q6\n"
+            "esp.andq           q2, q2, q7\n"
+            "esp.zero.qacc\n"
+            "esp.vmulas.u16.qacc q4, q0\n"
+            "esp.vmulas.u16.qacc q3, q1\n"
+            "esp.srcmb.u16.qacc q3, %1, 0\n"
+            "esp.andq           q3, q3, q6\n"
+            "esp.zero.qacc\n"
+            "esp.vmulas.u16.qacc q5, q0\n"
+            "esp.vmulas.u16.qacc q2, q1\n"
+            "esp.srcmb.u16.qacc q2, %1, 0\n"
+            "esp.andq           q2, q2, q7\n"
+            "esp.orq            q2, q3, q2\n"
+            "esp.vst.128.ip     q2, %0, 16\n"
+            : "+r"(dp)
+            : "r"(sh5)
+            : "memory");
+      }
+      dp_cur = dp;
+    }
+    n &= 7;
+    while (n-- > 0) {
+      *dp_cur = mix_rgb565_scalar(fg_prep, *dp_cur, opa);
+      dp_cur++;
+    }
+    dest_u16 = reinterpret_cast<uint16_t *>(reinterpret_cast<uint8_t *>(dest_u16) + dest_stride);
+  }
+}
+
+inline bool self_test() {
+  alignas(16) uint16_t buf[32]{};
+  const uint16_t fgs[] = {0x0000, 0xFFFF, 0xF800, 0x07E0, 0x001F, 0x6B4D, 0xA3C9, 0xEFE2};
+  const uint16_t bgs[] = {0xFFFF, 0x0000, 0x1234, 0xF81F, 0x07E0, 0x39E7, 0xCE79, 0xEFE2};
+  int max_dr = 0, max_dg = 0, max_db = 0;
+
+  for (int off = 0; off < 4; off++) {
+    const int w = 24 - off;
+    for (uint16_t fg : fgs) {
+      const uint32_t fg_prep = (static_cast<uint32_t>(fg) | (static_cast<uint32_t>(fg) << 16)) & 0x07E0F81FU;
+      for (int opa = 8; opa < 252; opa += 15) {
+        for (int i = 0; i < w; i++) buf[off + i] = bgs[(i + opa) & 7];
+        fill_opa_pie(buf + off, w, 1, w * 2, fg, static_cast<uint8_t>(opa));
+        for (int i = 0; i < w; i++) {
+          const uint16_t ref = mix_rgb565_scalar(fg_prep, bgs[(i + opa) & 7], static_cast<uint32_t>(opa));
+          const uint16_t got = buf[off + i];
+          max_dr = std::max(max_dr, std::abs(static_cast<int>((got >> 11) & 31) - static_cast<int>((ref >> 11) & 31)));
+          max_dg = std::max(max_dg, std::abs(static_cast<int>((got >> 5) & 63) - static_cast<int>((ref >> 5) & 63)));
+          max_db = std::max(max_db, std::abs(static_cast<int>(got & 31) - static_cast<int>(ref & 31)));
+        }
+      }
+    }
+  }
+  const bool pass = max_dr <= 1 && max_dg <= 1 && max_db <= 1;
+  ESP_LOGI(TAG, "PIE opa self_test %s (max diff R=%d G=%d B=%d LSB)", pass ? "PASS" : "FAIL", max_dr, max_dg, max_db);
+  return pass;
+}
+
 inline void IRAM_ATTR blend_color_pie(lv_draw_sw_blend_fill_dsc_t *dsc) {
   const int32_t w = dsc->dest_w;
   const int32_t h = dsc->dest_h;
@@ -80,32 +238,34 @@ inline void IRAM_ATTR blend_color_pie(lv_draw_sw_blend_fill_dsc_t *dsc) {
     return;
   }
 
-  // Only accelerate unmasked full-opacity solid fills with 128-bit PIE vector stores
-  // (cuts solid fill 3.8 -> 1.8 ms on 1280x800). Masked/opacity fills have many tiny glyph
-  // strips where LVGL's scalar 32-bit mask fast-path is already faster (6.6 ms).
-  if (dsc->mask_buf != nullptr || dsc->opa < LV_OPA_MAX) {
+  if (dsc->mask_buf != nullptr) {
     lv_draw_sw_blend_color_to_rgb565(dsc);
     return;
   }
 
   const uint16_t color16 = lv_color_to_u16(dsc->color);
-  const uint32_t c32 = static_cast<uint32_t>(color16) | (static_cast<uint32_t>(color16) << 16);
   auto *dest_u16 = static_cast<uint16_t *>(dsc->dest_buf);
   const int32_t dest_stride = dsc->dest_stride;
 
-  // Broadcast 16-bit color across all 8 lanes of PIE vector register q0 (a0 = x10, valid compressed base reg).
-  {
+  if (dsc->opa >= LV_OPA_MAX) {
+    const uint32_t c32 = static_cast<uint32_t>(color16) | (static_cast<uint32_t>(color16) << 16);
     register const uint16_t *cptr asm("a0") = &color16;
     asm volatile("esp.vldbc.16.ip q0, %0, 0\n" : "+r"(cptr) : "m"(color16) : "memory");
-  }
-
-  if (dest_stride == w * 2) {
-    fill_span_pie_q0(dest_u16, w * h, color16, c32);
+    if (dest_stride == w * 2) {
+      fill_span_pie_q0(dest_u16, w * h, color16, c32);
+      return;
+    }
+    for (int32_t y = 0; y < h; y++) {
+      fill_span_pie_q0(dest_u16, w, color16, c32);
+      dest_u16 = reinterpret_cast<uint16_t *>(reinterpret_cast<uint8_t *>(dest_u16) + dest_stride);
+    }
     return;
   }
-  for (int32_t y = 0; y < h; y++) {
-    fill_span_pie_q0(dest_u16, w, color16, c32);
-    dest_u16 = reinterpret_cast<uint16_t *>(reinterpret_cast<uint8_t *>(dest_u16) + dest_stride);
+
+  if (opa_ok_flag()) {
+    fill_opa_pie(dest_u16, w, h, dest_stride, color16, dsc->opa);
+  } else {
+    lv_draw_sw_blend_color_to_rgb565(dsc);
   }
 }
 
@@ -206,11 +366,12 @@ inline void IRAM_ATTR rgb565_blend_handler(lv_draw_task_t *t, const lv_draw_sw_b
 
 inline void set_enabled(bool en) {
   detail::enabled_flag() = en;
-  ESP_LOGI(detail::TAG, "PIE SIMD RGB565 blend %s", en ? "enabled" : "disabled");
+  ESP_LOGI(detail::TAG, "PIE SIMD RGB565 blend %s (opa_pie=%s)", en ? "enabled" : "disabled",
+           detail::opa_ok_flag() ? "ok" : "off");
 }
 
-
 inline void install() {
+  detail::opa_ok_flag() = detail::self_test();
   lv_draw_sw_custom_blend_handler_t h{};
   h.dest_cf = LV_COLOR_FORMAT_RGB565;
   h.handler = detail::rgb565_blend_handler;

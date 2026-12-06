@@ -35,6 +35,29 @@ button:
     on_press:
       - lambda: 'id(page_bench).publish_state(lvgl_bench::benchmark_style_costs(id(lvgl_main), id(main_tileview), id(tile_home)));'
 
+  # Non-blocking 16 s dirty-region monitor (counts full vs partial frames and total flushed pixels).
+  - platform: template
+    name: "Benchmark Dirty Regions"
+    entity_category: diagnostic
+    on_press:
+      - lambda: |-
+          id(dirty_probe).publish_state(lvgl_bench::benchmark_dirty_regions(
+              id(lvgl_main), 16000, [](const std::string &s) { id(dirty_probe).publish_state(s); }));
+
+select:
+  - platform: template
+    id: bench_page_select
+    name: "Benchmark Page"
+    entity_category: diagnostic
+    options: ["Today", "Home", "Homelab", "Music", "Transit", "Cameras"]
+    initial_option: "Home"
+    optimistic: true
+    on_value:
+      - lambda: |-
+          if (auto idx = id(bench_page_select).active_index(); idx.has_value()) {
+            page_slide::go_to(static_cast<int>(*idx));
+          }
+
 text_sensor:
   - platform: template
     id: page_bench
@@ -43,4 +66,8 @@ text_sensor:
   - platform: template
     id: redraw_time
     name: "Full Redraw Time"
+    entity_category: diagnostic
+  - platform: template
+    id: dirty_probe
+    name: "Dirty Region Benchmark"
     entity_category: diagnostic

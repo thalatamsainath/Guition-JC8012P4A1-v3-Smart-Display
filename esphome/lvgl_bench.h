@@ -37,16 +37,25 @@ struct BenchState {
   // Cycle-counted breakdown inside lv_draw_sw_blend (RGB565)
   uint64_t solid_cyc{0};
   uint64_t opa_cyc{0};
-  uint64_t mask_wide_cyc{0};    // masked color fill with dest_w >= 8 (PIE-eligible)
-  uint64_t mask_narrow_cyc{0};  // masked color fill with dest_w < 8
+  uint64_t mask_lt8_cyc{0};     // masked color fill with dest_w < 8
+  uint64_t mask_8_15_cyc{0};    // masked color fill with 8 <= dest_w < 16
+  uint64_t mask_16_31_cyc{0};   // masked color fill with 16 <= dest_w < 32
+  uint64_t mask_ge32_cyc{0};    // masked color fill with dest_w >= 32
   uint64_t img_cyc{0};
   uint32_t solid_calls{0};
-  uint32_t mask_wide_calls{0};
-  uint32_t mask_narrow_calls{0};
+  uint32_t opa_calls{0};
+  uint32_t mask_lt8_calls{0};
+  uint32_t mask_8_15_calls{0};
+  uint32_t mask_16_31_calls{0};
+  uint32_t mask_ge32_calls{0};
   uint32_t img_calls{0};
   uint64_t solid_px{0};
-  uint64_t mask_wide_px{0};
-  uint64_t mask_narrow_px{0};
+  uint64_t opa_px{0};
+  uint64_t mask_lt8_px{0};
+  uint64_t mask_8_15_px{0};
+  uint64_t mask_16_31_px{0};
+  uint64_t mask_ge32_px{0};
+  uint64_t img_px{0};
 };
 
 inline BenchState &state() {
@@ -88,15 +97,25 @@ inline void timed_rgb565_blend_handler(lv_draw_task_t *t, const lv_draw_sw_blend
             st.solid_px += px;
           } else {
             st.opa_cyc += cycles;
+            st.opa_calls++;
+            st.opa_px += px;
           }
-        } else if (fill->dest_w >= 8) {
-          st.mask_wide_cyc += cycles;
-          st.mask_wide_calls++;
-          st.mask_wide_px += px;
+        } else if (fill->dest_w < 8) {
+          st.mask_lt8_cyc += cycles;
+          st.mask_lt8_calls++;
+          st.mask_lt8_px += px;
+        } else if (fill->dest_w < 16) {
+          st.mask_8_15_cyc += cycles;
+          st.mask_8_15_calls++;
+          st.mask_8_15_px += px;
+        } else if (fill->dest_w < 32) {
+          st.mask_16_31_cyc += cycles;
+          st.mask_16_31_calls++;
+          st.mask_16_31_px += px;
         } else {
-          st.mask_narrow_cyc += cycles;
-          st.mask_narrow_calls++;
-          st.mask_narrow_px += px;
+          st.mask_ge32_cyc += cycles;
+          st.mask_ge32_calls++;
+          st.mask_ge32_px += px;
         }
       },
       [&](lv_draw_sw_blend_image_dsc_t *image) {
@@ -104,6 +123,7 @@ inline void timed_rgb565_blend_handler(lv_draw_task_t *t, const lv_draw_sw_blend
         lv_draw_sw_blend_image_to_rgb565(image);
         st.img_cyc += esp_cpu_get_cycle_count() - start;
         st.img_calls++;
+        st.img_px += static_cast<uint64_t>(image->dest_w) * image->dest_h;
       });
 }
 
@@ -174,10 +194,13 @@ inline std::string benchmark_redraw(LvglComponent *lv, int frames = 5) {
   const float cyc_per_ms = static_cast<float>(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) * 1000.0f * frames;
   const float solid_ms = st.solid_cyc / cyc_per_ms;
   const float opa_ms = st.opa_cyc / cyc_per_ms;
-  const float mask_w_ms = st.mask_wide_cyc / cyc_per_ms;
-  const float mask_n_ms = st.mask_narrow_cyc / cyc_per_ms;
+  const float mask_lt8_ms = st.mask_lt8_cyc / cyc_per_ms;
+  const float mask_8_15_ms = st.mask_8_15_cyc / cyc_per_ms;
+  const float mask_16_31_ms = st.mask_16_31_cyc / cyc_per_ms;
+  const float mask_ge32_ms = st.mask_ge32_cyc / cyc_per_ms;
+  const float mask_all_ms = mask_lt8_ms + mask_8_15_ms + mask_16_31_ms + mask_ge32_ms;
   const float img_ms = st.img_cyc / cyc_per_ms;
-  const float blend_total_ms = solid_ms + opa_ms + mask_w_ms + mask_n_ms + img_ms;
+  const float blend_total_ms = solid_ms + opa_ms + mask_all_ms + img_ms;
   const float other_draw_ms = draw_ms > blend_total_ms ? (draw_ms - blend_total_ms) : 0.0f;
 
   ESP_LOGI("bench",
@@ -188,13 +211,20 @@ inline std::string benchmark_redraw(LvglComponent *lv, int frames = 5) {
            draw_ms, draw_us * pct_scale,
            flush_ms, st.flush_us / denom, st.wait_us / denom, flush_total_us * pct_scale);
   ESP_LOGI("bench",
-           "Draw split (%.1f ms): blend=%.1f ms [solid=%.1f (%lu/f, %.2fMpx), mask_w>=8=%.1f (%lu/f, %.2fMpx), "
-           "mask_w<8=%.1f (%lu/f, %.2fMpx), opa=%.1f, img=%.1f (%lu/f)] | non-blend=%.1f ms",
+           "Draw split (%.1f ms): blend=%.1f ms [solid=%.1f (%lu/f, %.2fMpx), opa=%.1f (%lu/f, %.2fMpx), "
+           "mask_all=%.1f, img=%.1f (%lu/f, %.2fMpx)] | non-blend=%.1f ms",
            draw_ms, blend_total_ms,
            solid_ms, static_cast<unsigned long>(st.solid_calls / frames), st.solid_px / (frames * 1e6f),
-           mask_w_ms, static_cast<unsigned long>(st.mask_wide_calls / frames), st.mask_wide_px / (frames * 1e6f),
-           mask_n_ms, static_cast<unsigned long>(st.mask_narrow_calls / frames), st.mask_narrow_px / (frames * 1e6f),
-           opa_ms, img_ms, static_cast<unsigned long>(st.img_calls / frames), other_draw_ms);
+           opa_ms, static_cast<unsigned long>(st.opa_calls / frames), st.opa_px / (frames * 1e6f),
+           mask_all_ms, img_ms, static_cast<unsigned long>(st.img_calls / frames), st.img_px / (frames * 1e6f),
+           other_draw_ms);
+  ESP_LOGI("bench",
+           "Mask buckets: <8=%.2fms (%lu/f, %.3fMpx) | 8..15=%.2fms (%lu/f, %.3fMpx) | "
+           "16..31=%.2fms (%lu/f, %.3fMpx) | >=32=%.2fms (%lu/f, %.3fMpx)",
+           mask_lt8_ms, static_cast<unsigned long>(st.mask_lt8_calls / frames), st.mask_lt8_px / (frames * 1e6f),
+           mask_8_15_ms, static_cast<unsigned long>(st.mask_8_15_calls / frames), st.mask_8_15_px / (frames * 1e6f),
+           mask_16_31_ms, static_cast<unsigned long>(st.mask_16_31_calls / frames), st.mask_16_31_px / (frames * 1e6f),
+           mask_ge32_ms, static_cast<unsigned long>(st.mask_ge32_calls / frames), st.mask_ge32_px / (frames * 1e6f));
 
   return esphome::str_sprintf("%.0f ms (draw %.0f [blend %.0f], flush %.0f)", avg_ms, draw_ms, blend_total_ms,
                               flush_ms);
@@ -373,6 +403,150 @@ inline std::string benchmark_style_costs(LvglComponent *lv, lv_obj_t *tileview, 
   step("- all backgrounds but screen");
   ESP_LOGW("bench", "Style experiment done; restart the panel to restore the UI");
   return out;
+}
+
+namespace detail {
+
+struct DirtyProbeState {
+  bool active{false};
+  lv_display_t *disp{nullptr};
+  lv_display_flush_cb_t orig_flush_cb{nullptr};
+  lv_timer_t *done_timer{nullptr};
+  void (*on_done)(const std::string &){nullptr};
+  uint32_t start_ms{0};
+  uint32_t frame_t0_us{0};
+  uint64_t frame_px{0};
+  uint32_t frame_flushes{0};
+  lv_area_t frame_bbox{0, 0, 0, 0};
+  uint32_t frames{0};
+  uint32_t full_frames{0};
+  uint32_t partial_frames{0};
+  uint64_t total_px{0};
+  uint64_t total_flushes{0};
+  uint64_t total_refr_us{0};
+  uint32_t max_frame_us{0};
+  uint64_t max_frame_px{0};
+};
+
+inline DirtyProbeState &dirty_state() {
+  static DirtyProbeState s{};
+  return s;
+}
+
+inline void dirty_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+  auto &dp = dirty_state();
+  const int32_t w = lv_area_get_width(area);
+  const int32_t h = lv_area_get_height(area);
+  if (w > 0 && h > 0) {
+    dp.frame_px += static_cast<uint64_t>(w) * h;
+    if (dp.frame_flushes == 0) {
+      dp.frame_bbox = *area;
+    } else {
+      dp.frame_bbox.x1 = std::min(dp.frame_bbox.x1, area->x1);
+      dp.frame_bbox.y1 = std::min(dp.frame_bbox.y1, area->y1);
+      dp.frame_bbox.x2 = std::max(dp.frame_bbox.x2, area->x2);
+      dp.frame_bbox.y2 = std::max(dp.frame_bbox.y2, area->y2);
+    }
+    dp.frame_flushes++;
+  }
+  dp.orig_flush_cb(disp, area, px_map);
+}
+
+inline void dirty_refr_event_cb(lv_event_t *e) {
+  auto &dp = dirty_state();
+  if (lv_event_get_code(e) == LV_EVENT_REFR_START) {
+    dp.frame_t0_us = esphome::micros();
+    dp.frame_px = 0;
+    dp.frame_flushes = 0;
+  } else if (dp.frame_t0_us != 0) {
+    const uint32_t dt_us = esphome::micros() - dp.frame_t0_us;
+    dp.frame_t0_us = 0;
+    if (dp.frame_flushes > 0) {
+      dp.frames++;
+      dp.total_px += dp.frame_px;
+      dp.total_flushes += dp.frame_flushes;
+      dp.total_refr_us += dt_us;
+      dp.max_frame_us = std::max(dp.max_frame_us, dt_us);
+      dp.max_frame_px = std::max(dp.max_frame_px, dp.frame_px);
+      constexpr uint64_t FULL_THRESH_PX = (1280ULL * 800ULL * 80ULL) / 100ULL;
+      const bool is_full = dp.frame_px >= FULL_THRESH_PX;
+      if (is_full) dp.full_frames++;
+      else dp.partial_frames++;
+      if (is_full || dp.frame_px >= 100000ULL) {
+        ESP_LOGI("bench",
+                 "Dirty frame #%lu (%s): %lu flushes, %.3f Mpx, bbox (%ld,%ld)-(%ld,%ld), %.1f ms",
+                 static_cast<unsigned long>(dp.frames), is_full ? "FULL" : "LARGE",
+                 static_cast<unsigned long>(dp.frame_flushes), dp.frame_px / 1e6f,
+                 static_cast<long>(dp.frame_bbox.x1), static_cast<long>(dp.frame_bbox.y1),
+                 static_cast<long>(dp.frame_bbox.x2), static_cast<long>(dp.frame_bbox.y2),
+                 dt_us / 1000.0f);
+      }
+    }
+  }
+}
+
+inline void stop_dirty_probe_internal(bool publish) {
+  auto &dp = dirty_state();
+  if (!dp.active) return;
+  if (dp.disp != nullptr) {
+    lv_display_remove_event_cb_with_user_data(dp.disp, dirty_refr_event_cb, nullptr);
+    if (dp.orig_flush_cb != nullptr && lv_display_get_flush_cb(dp.disp) == dirty_flush_cb) {
+      lv_display_set_flush_cb(dp.disp, dp.orig_flush_cb);
+    }
+  }
+  if (dp.done_timer != nullptr) {
+    lv_timer_delete(dp.done_timer);
+    dp.done_timer = nullptr;
+  }
+  dp.active = false;
+  const float win_s = (esphome::millis() - dp.start_ms) / 1000.0f;
+  const float avg_kpx = dp.frames ? (dp.total_px / (dp.frames * 1000.0f)) : 0.0f;
+  const float total_mpx = dp.total_px / 1e6f;
+  const float total_ms = dp.total_refr_us / 1000.0f;
+  std::string summary = esphome::str_sprintf(
+      "%lu f (%.0fs): %lu full / %lu partial, %.2f Mpx (avg %.0f kpx/f), refr %.0f ms",
+      static_cast<unsigned long>(dp.frames), win_s,
+      static_cast<unsigned long>(dp.full_frames), static_cast<unsigned long>(dp.partial_frames),
+      total_mpx, avg_kpx, total_ms);
+  ESP_LOGI("bench", "Dirty probe done: %s | max frame %.1f ms / %.3f Mpx",
+           summary.c_str(), dp.max_frame_us / 1000.0f, dp.max_frame_px / 1e6f);
+  auto *cb = dp.on_done;
+  dp.on_done = nullptr;
+  if (publish && cb != nullptr) {
+    cb(summary);
+  }
+}
+
+inline void dirty_timer_cb(lv_timer_t * /*t*/) { stop_dirty_probe_internal(true); }
+
+}  // namespace detail
+
+// Non-blocking dirty-region monitor over `window_ms` so App.loop(), HA updates, and swipes run normally.
+inline std::string benchmark_dirty_regions(LvglComponent *lv, uint32_t window_ms,
+                                           void (*on_done)(const std::string &)) {
+  lv_display_t *disp = lv ? lv->get_disp() : nullptr;
+  if (disp == nullptr) return "error";
+  detail::stop_dirty_probe_internal(false);
+  auto &dp = detail::dirty_state();
+  dp = {};
+  dp.active = true;
+  dp.disp = disp;
+  dp.on_done = on_done;
+  dp.start_ms = esphome::millis();
+  dp.orig_flush_cb = lv_display_get_flush_cb(disp);
+  if (dp.orig_flush_cb == nullptr) {
+    dp.active = false;
+    return "error";
+  }
+  lv_display_set_flush_cb(disp, detail::dirty_flush_cb);
+  lv_display_add_event_cb(disp, detail::dirty_refr_event_cb, LV_EVENT_REFR_START, nullptr);
+  lv_display_add_event_cb(disp, detail::dirty_refr_event_cb, LV_EVENT_REFR_READY, nullptr);
+  dp.done_timer = lv_timer_create(detail::dirty_timer_cb, window_ms, nullptr);
+  if (dp.done_timer != nullptr) {
+    lv_timer_set_repeat_count(dp.done_timer, 1);
+  }
+  ESP_LOGI("bench", "Dirty probe started (%lu ms)", static_cast<unsigned long>(window_ms));
+  return esphome::str_sprintf("measuring %lus...", static_cast<unsigned long>(window_ms / 1000));
 }
 
 }  // namespace lvgl_bench
