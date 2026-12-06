@@ -323,13 +323,11 @@ lvgl:
                 id: topbar_clock
                 text: "--:--"
                 text_font: font_md
-                width: 72
             - label:
                 id: topbar_temp
                 text: "--.-°"
                 text_font: font_sm
                 text_color: ${ui_muted}
-                width: 66
 
       # Separate circular Settings button positioned just before Home.
       - button:

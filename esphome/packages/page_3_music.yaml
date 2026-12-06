@@ -24,8 +24,8 @@ widgets:
             styles: style_material_inset
             align: TOP_MID
             y: 0
-            width: 280
-            height: 280
+            width: 288
+            height: 288
             radius: 28
             clickable: false
             scrollable: false
@@ -39,8 +39,8 @@ widgets:
                   id: music_album_art
                   src: image_blank
                   align: CENTER
-                  width: 280
-                  height: 280
+                  width: 288
+                  height: 288
         - label:
             id: music_title_lbl
             text: "Not playing"
@@ -49,7 +49,7 @@ widgets:
             long_mode: DOT
             width: 472
             height: 44
-            y: 296
+            y: 300
         - label:
             id: music_artist_lbl
             text: "Ready"
@@ -59,7 +59,7 @@ widgets:
             long_mode: DOT
             width: 472
             height: 30
-            y: 340
+            y: 344
         - bar:
             id: music_progress
             y: 386

@@ -209,7 +209,7 @@ widgets:
               - obj:
                   x: 0
                   y: 0
-                  width: 136
+                  width: SIZE_CONTENT
                   height: SIZE_CONTENT
                   bg_opa: TRANSP
                   border_width: 0

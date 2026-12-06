@@ -95,12 +95,8 @@ struct PieBlendConsts {
   uint16_t fg_g;
   uint16_t mask_rb;
   uint16_t mask_g;
-  uint16_t four;
-  int16_t neg3;
-  uint16_t thirty2;
   uint16_t a5;
   uint16_t inva5;
-  uint16_t pad;
 };
 
 static inline PieBlendConsts IRAM_ATTR make_consts(uint16_t color16, uint16_t a5 = 0) {
@@ -109,12 +105,8 @@ static inline PieBlendConsts IRAM_ATTR make_consts(uint16_t color16, uint16_t a5
       static_cast<uint16_t>(color16 & 0x07E0U),
       0xF81FU,
       0x07E0U,
-      4U,
-      -3,
-      32U,
       a5,
       static_cast<uint16_t>(32U - a5),
-      0U,
   };
 }
 
@@ -146,7 +138,7 @@ static __attribute__((noinline)) void IRAM_ATTR fill_opa_pie(uint16_t *dest_u16,
         "esp.vldbc.16.ip q4, %0, 2\n"   // fg_rb
         "esp.vldbc.16.ip q5, %0, 2\n"   // fg_g
         "esp.vldbc.16.ip q6, %0, 2\n"   // 0xF81F
-        "esp.vldbc.16.ip q7, %0, 8\n"   // 0x07E0, advance to a5 (+8 = 4 halfwords)
+        "esp.vldbc.16.ip q7, %0, 2\n"   // 0x07E0, advance to a5 (+2 = 1 halfword)
         "esp.vldbc.16.ip q0, %0, 2\n"   // a5
         "esp.vldbc.16.ip q1, %0, 0\n"   // 32 - a5
         : "+r"(cp)

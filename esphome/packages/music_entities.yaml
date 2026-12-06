@@ -21,6 +21,12 @@ globals:
   - id: music_picture
     type: std::string
     initial_value: '""'
+  - id: art_fail_pic
+    type: std::string
+    initial_value: '""'
+  - id: art_fail_ms
+    type: uint32_t
+    initial_value: '0'
   - id: music_speaker_entities
     type: std::array<const char *, 3>
     initial_value: 'std::array<const char *, 3>{"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}'
@@ -44,13 +50,14 @@ script:
             if (lv_image_get_src(id(music_album_art)) != blank) lv_image_set_src(id(music_album_art), blank);
           }
           if (pic.empty() || lv_tileview_get_tile_active(id(main_tileview)) != id(tile_music)) return;
+          if (pic == id(art_fail_pic) && id(art_fail_ms) != 0 && (millis() - id(art_fail_ms) < 60000U)) return;
           const std::string url =
               std::string("${companion_url}/api/art.jpg?size=288&src=") + music_helpers::url_encode(pic);
           if (url == id(art_loaded_url)) return;
           id(art_loaded_url) = url;
           id(art_speaker) = a;
           id(art_want_seq) = async_image::fetch(async_image::Slot::ART, url);
-          ESP_LOGI("music", "art fetch sp=%d seq=%u len=%u", a, static_cast<unsigned>(id(art_want_seq)),
+          ESP_LOGD("music", "art fetch sp=%d seq=%u len=%u", a, static_cast<unsigned>(id(art_want_seq)),
                    static_cast<unsigned>(pic.size()));
 
   # Make speaker `index` the one the panel controls; move playback there if something is playing.
@@ -66,7 +73,7 @@ script:
               std::array<text_sensor::TextSensor *, 3> st = {id(sp1_state), id(sp2_state), id(sp3_state)};
               const std::string &s = st[cur]->state;
               const bool transfer = target != cur && (s == "playing" || s == "buffering");
-              ESP_LOGI("music", "select_speaker %d -> %d (state=%s, transfer=%d)", cur, target, s.c_str(), transfer ? 1 : 0);
+              ESP_LOGD("music", "select_speaker %d -> %d (state=%s, transfer=%d)", cur, target, s.c_str(), transfer ? 1 : 0);
               return transfer;
           then:
             - homeassistant.action:
@@ -85,6 +92,8 @@ script:
           id(art_want_seq) = 0;
           id(art_speaker) = -1;
           id(art_loaded_url).clear();
+          id(art_fail_pic).clear();
+          id(art_fail_ms) = 0;
           id(music_picture).clear();
           const lv_image_dsc_t *blank = id(image_blank)->get_lv_image_dsc();
           if (lv_image_get_src(id(music_album_art)) != blank) lv_image_set_src(id(music_album_art), blank);
@@ -125,11 +134,17 @@ script:
             log_sp = a;
             log_st = st;
             log_pic = pic;
-            ESP_LOGI("music", "ui sp=%d state='%s' title='%s' pic='%s'", a, st.c_str(), title.c_str(), pic.c_str());
+            ESP_LOGD("music", "ui sp=%d state='%s' title='%s' pic='%s'", a, st.c_str(), title.c_str(), pic.c_str());
           }
+          const bool fail_cool = !pic.empty() && pic == id(art_fail_pic) && id(art_fail_ms) != 0 &&
+                                 (millis() - id(art_fail_ms) < 60000U);
           if (pic != id(music_picture) ||
-              (!pic.empty() && (a != id(art_speaker) || id(art_loaded_url).empty())) ||
+              (!pic.empty() && !fail_cool && (a != id(art_speaker) || id(art_loaded_url).empty())) ||
               (pic.empty() && (id(art_speaker) != -1 || !id(art_loaded_url).empty()))) {
+            if (pic != id(music_picture)) {
+              id(art_fail_pic).clear();
+              id(art_fail_ms) = 0;
+            }
             id(music_picture) = pic;
             id(refresh_album_art).execute();
           }

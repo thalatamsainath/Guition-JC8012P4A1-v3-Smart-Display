@@ -397,7 +397,10 @@ interval:
               htc_flip_clock::stop();
               lv_obj_set_hidden(id(nightstand_scrim), true);
             }
-            if (was_ns || was_off) id(refresh_visible_media).execute();
+            if (was_ns || was_off) {
+              if (lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today)) today_page::flush_pending();
+              id(refresh_visible_media).execute();
+            }
             id(panel_wake_backlight).execute(target_pct, 600, was_off);
           }
 
@@ -460,7 +463,10 @@ script:
           id(panel_last_touch_ms) = millis();
           const int pct = std::max(10, std::min(100, id(panel_brightness)));
           id(panel_wake_backlight).execute(pct, 250, was_off);
-          if (was_ns || was_off) id(refresh_visible_media).execute();
+          if (was_ns || was_off) {
+            if (lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today)) today_page::flush_pending();
+            id(refresh_visible_media).execute();
+          }
 
   # Launch HTC Sense Nightstand clock manually (e.g. by tapping the top-bar clock).
   - id: open_nightstand_manual
