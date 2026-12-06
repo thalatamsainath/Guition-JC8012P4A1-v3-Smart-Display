@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "esphome/core/application.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
@@ -87,6 +88,7 @@ void OpenThreadComponent::on_state_changed(otChangedFlags flags, void *context) 
     // so we can safely call otThreadGetDeviceRole directly.
     otInstance *instance = self->get_openthread_instance_();
     otDeviceRole role = otThreadGetDeviceRole(instance);
+    self->role_since_ms_.store(millis(), std::memory_order_release);
     self->connected_ = role >= OT_DEVICE_ROLE_CHILD;
   }
 }

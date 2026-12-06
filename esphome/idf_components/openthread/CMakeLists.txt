@@ -4,6 +4,12 @@ idf_build_get_property(idf_target IDF_TARGET)
 idf_build_get_property(idf_path IDF_PATH)
 set(OT_IDF_DIR "${idf_path}/components/openthread")
 
+set(_OT_EXPECTED_IDF "5.5.6")
+set(_OT_ACTUAL_IDF "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}")
+if(NOT _OT_ACTUAL_IDF STREQUAL _OT_EXPECTED_IDF)
+    message(FATAL_ERROR "esphome/idf_components/openthread overrides target ESP-IDF ${_OT_EXPECTED_IDF}, but build uses ${_OT_ACTUAL_IDF}. Review/update port files before bumping IDF.")
+endif()
+
 if(${idf_target} STREQUAL "linux")
     return() # This component is not supported by the POSIX/Linux simulator
 endif()

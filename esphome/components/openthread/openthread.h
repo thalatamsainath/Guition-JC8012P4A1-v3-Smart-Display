@@ -66,6 +66,7 @@ class OpenThreadComponent final : public Component {
   }
 
   bool is_connected() const { return this->connected_; }
+  uint32_t get_role_since_ms() const { return this->role_since_ms_.load(std::memory_order_acquire); }
   /// Returns true once the OpenThread stack is initialized and the OT lock is usable.
   bool is_lock_initialized() const { return this->lock_initialized_; }
 #ifdef USE_ESP32
@@ -126,6 +127,7 @@ class OpenThreadComponent final : public Component {
   std::atomic<bool> lock_initialized_{false};
   std::atomic<TeardownStage> teardown_stage_{TeardownStage::TEARDOWN_STAGE_NOT_STARTED};
   std::atomic<bool> connected_{false};
+  std::atomic<uint32_t> role_since_ms_{0};
 #ifdef USE_ESP32
   std::atomic<bool> task_exited_{false};
 #endif

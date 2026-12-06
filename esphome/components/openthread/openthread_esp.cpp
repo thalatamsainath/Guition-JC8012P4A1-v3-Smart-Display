@@ -168,8 +168,9 @@ void OpenThreadComponent::ot_main_() {
 #endif
 
 #ifdef USE_OPENTHREAD_RCP_HOSTED
-  // Register non-aborting handlers before esp_openthread_init(): CONFIG_OPENTHREAD_RADIO_SPINEL_CUSTOM
-  // attaches Spinel reset/compatibility wrappers that assert if either callback pointer is null.
+  // Register Spinel reset/compatibility callbacks before esp_openthread_init(): CONFIG_OPENTHREAD_RADIO_SPINEL_CUSTOM
+  // asserts if either pointer is null. Note OpenThread still calls DieNow() immediately after invoking these
+  // callbacks; the pre-init esp_hosted_openthread_rcp_query() probe below is what prevents boot aborts on stock C6.
   esp_openthread_set_coprocessor_reset_failure_callback(OpenThreadComponent::hosted_rcp_failure_handler);
   esp_openthread_set_compatibility_error_callback(OpenThreadComponent::hosted_compatibility_error_handler);
 
@@ -304,6 +305,8 @@ void OpenThreadComponent::ot_main_() {
         // healthy forever while never actually reporting the device as connected.
         this->mark_task_failed_(LOG_STR("State callback could not be registered"));
         launch_mainloop = false;
+      } else {
+        this->role_since_ms_.store(millis(), std::memory_order_release);
       }
     }
   }
@@ -365,19 +368,13 @@ void OpenThreadComponent::mark_task_failed_(const LogString *reason) {
 
 #ifdef USE_OPENTHREAD_RCP_HOSTED
 void OpenThreadComponent::hosted_rcp_failure_handler() {
-  ESP_LOGE(TAG, "Hosted C6 Thread RCP reset failure; stopping OpenThread");
-  if (auto *comp = global_openthread_component; comp != nullptr) {
-    comp->mark_task_failed_(LOG_STR("Hosted C6 Thread RCP failure"));
-  }
-  (void) esp_openthread_mainloop_exit();
+  // SpinelDriver::ResetCoprocessor calls DieNow() right after returning; flush log cleanly before abort.
+  ESP_LOGE(TAG, "Hosted C6 Thread RCP reset failure; OpenThread is aborting");
 }
 
 void OpenThreadComponent::hosted_compatibility_error_handler() {
-  ESP_LOGE(TAG, "Hosted C6 Thread RCP version/compatibility error; stopping OpenThread");
-  if (auto *comp = global_openthread_component; comp != nullptr) {
-    comp->mark_task_failed_(LOG_STR("Hosted C6 Thread RCP incompatible"));
-  }
-  (void) esp_openthread_mainloop_exit();
+  // RadioSpinel::HandleCompatibilityError calls DieNow() right after returning.
+  ESP_LOGE(TAG, "Hosted C6 Thread RCP version/compatibility error; OpenThread is aborting");
 }
 #endif
 

@@ -4,7 +4,7 @@ Local override of ESPHome 2026.x's `esphome/components/openthread` component for
 
 ## Custom patches vs upstream ESPHome
 
-- **`radio: esp32_hosted`** (`__init__.py`, `openthread_esp.cpp`): Adds the `ESP32_HOSTED` RCP option (`RADIO_MODE_TRANSPORT` over ESP-Hosted SDIO to the onboard C6), enables `idf_components/openthread` for custom Spinel transport, probes `esp_hosted_openthread_rcp_query` cleanly at startup, and registers non-aborting Spinel RCP failure and compatibility callbacks.
+- **`radio: esp32_hosted`** (`__init__.py`, `openthread_esp.cpp`): Adds the `ESP32_HOSTED` RCP option (`RADIO_MODE_TRANSPORT` over ESP-Hosted SDIO to the onboard C6), enables `idf_components/openthread` for custom Spinel transport, probes `esp_hosted_openthread_rcp_query` before `esp_openthread_init()` so stock C6 firmware fails cleanly without aborting, and registers Spinel RCP failure and compatibility callbacks.
 - **Runtime `border_routing` switch** (`openthread.h`, `openthread.cpp`, `openthread_esp.cpp`): Allows switching between Router and Border router modes (and pausing/resuming on Wi-Fi backbone drops) via `otBorderRoutingSetEnabled()` without calling `esp_openthread_border_router_deinit()`.
 - **Backbone netif watch hook** (`openthread_esp.cpp`): Preserves the Wi-Fi STA lwIP `netif` index and `ff02::2` MLD membership across hosted Wi-Fi restarts so `libopenthread_br`'s prebuilt socket keeps sending RS/RA.
 - **Zephyr support trimmed**: `openthread_zephyr.cpp` was removed as this override targets ESP32-IDF only.

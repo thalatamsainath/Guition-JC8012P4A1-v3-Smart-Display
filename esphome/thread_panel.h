@@ -146,7 +146,15 @@ inline lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, uint32_t co
   return panel_label::label(parent, "", font, color);
 }
 
-inline uint32_t role_age_ms() { return millis() - state().role_since_ms; }
+inline uint32_t role_age_ms() {
+#ifdef USE_OPENTHREAD
+  if (auto *c = esphome::openthread::global_openthread_component; c != nullptr) {
+    const uint32_t since = c->get_role_since_ms();
+    if (since != 0) return millis() - since;
+  }
+#endif
+  return millis() - state().role_since_ms;
+}
 
 inline const char *role_name(int role) {
   switch (role) {
