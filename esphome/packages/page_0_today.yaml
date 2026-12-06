@@ -39,7 +39,7 @@ widgets:
             layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
             widgets:
               - label: { id: today_greeting, text: "Hello there", text_font: font_script, text_color: "${ui_accent_ink}" }
-              - label: { id: today_clock, text: "--:--", text_font: font_hero }
+              - label: { id: today_clock, text: "--:--", text_font: font_hero, width: 310 }
               - label: { id: today_date, text: "Loading date...", text_font: font_md, text_color: "${ui_muted}" }
         - obj:
             align: RIGHT_MID

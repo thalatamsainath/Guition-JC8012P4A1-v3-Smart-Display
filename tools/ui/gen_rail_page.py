@@ -712,16 +712,26 @@ script:
             const size_t sp = s.find(' ');
             return sp == std::string::npos ? s : s.substr(sp + 1);
           }};
+          static uint32_t last_hash = 0;
+          static size_t last_size = 0;
           if (status <= 0) {{
+            last_size = 0;
             set(id(rail_dest), "Can't reach the companion");
             return;
           }}
           if (status != 200) {{
+            last_size = 0;
             set(id(rail_dest), status == 503 ? "Trains not set up on the companion"
                                              : str_sprintf("Trains unavailable (%d)", status));
             return;
           }}
-          json::parse_json(body, [&](JsonObject b) -> bool {{
+          const uint32_t body_hash = fnv1a_hash(body);
+          if (last_size == body.size() && last_hash == body_hash) {{
+            auto now = id(ha_time).now();
+            set(id(rail_updated), now.is_valid() ? now.strftime("Updated %H:%M") : std::string(""));
+            return;
+          }}
+          const bool applied = json::parse_json(body, [&](JsonObject b) -> bool {{
             id(rail_board_crs) = b["crs"] | "";
             for (auto &s : id(rail_ids)) s.clear();
             std::string name = b["name"] | "";
@@ -747,9 +757,13 @@ script:
             }} else {{
               id(rail_ids)[0] = h["id"] | "";
               int due = h["due"] | 0;
-              set(id(rail_due), str_sprintf("%d", due));
-              lv_obj_update_layout(id(rail_due));  // place "min" right after the number
-              lv_obj_set_x(id(rail_due_unit), lv_obj_get_x(id(rail_due)) + lv_obj_get_width(id(rail_due)) + 14);
+              const std::string due_str = str_sprintf("%d", due);
+              const char *cur_due = lv_label_get_text(id(rail_due));
+              if (cur_due == nullptr || due_str != cur_due) {{
+                lv_label_set_text(id(rail_due), due_str.c_str());
+                lv_obj_update_layout(id(rail_due));  // place "min" right after the number
+                lv_obj_set_x(id(rail_due_unit), lv_obj_get_x(id(rail_due)) + lv_obj_get_width(id(rail_due)) + 14);
+              }}
               std::string plat = h["p"] | "";
               set(id(rail_plat), plat.empty() ? "-" : plat);
               set(id(rail_dest), h["d"] | "");
@@ -760,7 +774,7 @@ script:
                                                    str_sprintf(" \\u00b7 %d min late", late)
                                                  : t + " \\u00b7 " + s);
               set(id(rail_status), status_txt);
-              lv_obj_set_style_text_color(id(rail_status), rail_stops::status_color(k), 0);
+              panel_label::set_text_color(id(rail_status), rail_stops::status_color(k));
               std::string meta = h["o"] | "";
               int coaches = h["coaches"] | 0;
               if (coaches > 0) meta += str_sprintf(" \\u00b7 %d coaches", coaches);
@@ -789,6 +803,7 @@ script:
             lv_obj_t *rp[] = {ids("rail_row_", "_p", ROWS)};
             lv_obj_t *rs[] = {ids("rail_row_", "_s", ROWS)};
             JsonArray list = b["rows"];
+            const int total_rows = std::min<int>(list.size(), {ROWS});
             int r = 0;
             for (JsonObject row : list) {{
               if (r >= {ROWS}) break;
@@ -799,17 +814,20 @@ script:
               std::string p = row["p"] | "";
               set(rp[r], p.empty() ? "-" : p);
               set(rs[r], row["s"] | "");
-              lv_obj_set_style_text_color(rs[r], rail_stops::status_color(row["k"] | 0), 0);
+              panel_label::set_text_color(rs[r], rail_stops::status_color(row["k"] | 0));
               show(rows[r], true);
-              lv_obj_set_style_border_width(rows[r], 1, 0);
-              lv_obj_set_style_border_color(rows[r], lv_color_hex(${{ui_hairline}}), 0);
+              panel_label::set_border_width(rows[r], r + 1 < total_rows ? 1 : 0);
+              panel_label::set_border_color(rows[r], lv_color_hex(${{ui_hairline}}));
               r++;
             }}
             for (int i = r; i < {ROWS}; i++) show(rows[i], false);
-            if (r > 0) lv_obj_set_style_border_width(rows[r - 1], 0, 0);
             show(id(rail_list_empty), r == 0);
             return true;
           }});
+          if (applied) {{
+            last_size = body.size();
+            last_hash = body_hash;
+          }}
           auto now = id(ha_time).now();
           set(id(rail_updated), now.is_valid() ? now.strftime("Updated %H:%M") : std::string(""));
       - script.execute: rail_render_recents
@@ -829,7 +847,7 @@ script:
             if (item.empty() || bar == std::string::npos) {{ lv_obj_set_hidden(pills[i], true); continue; }}
             std::string name = item.substr(bar + 1);
             if (name.rfind("London ", 0) == 0) name = name.substr(7);  // pills are narrow
-            lv_label_set_text(labels[i], name.c_str());
+            panel_label::set_text(labels[i], name);
             lv_obj_set_hidden(pills[i], false);
             if (i == 0) lv_obj_add_state(pills[i], LV_STATE_CHECKED); else lv_obj_remove_state(pills[i], LV_STATE_CHECKED);
           }}
@@ -994,7 +1012,7 @@ script:
       body: std::string
     then:
       - lambda: |-
-          auto set = [](lv_obj_t *o, const std::string &t) {{ lv_label_set_text(o, t.c_str()); }};
+          auto set = [](lv_obj_t *o, const std::string &t) {{ panel_label::set_text(o, t); }};
           if (lv_obj_is_hidden(id(rail_train_panel))) return;
           if (status <= 0) {{
             set(id(rail_tr_dest), "Can't reach the companion");
@@ -1020,7 +1038,7 @@ script:
             std::string status_txt = k == 0 ? std::string("On time")
                                : (late > 0 ? "Expected " + tail + str_sprintf(" \\u00b7 %d min late", late) : s);
             set(id(rail_tr_status), status_txt);
-            lv_obj_set_style_text_color(id(rail_tr_status), rail_stops::status_color(k), 0);
+            panel_label::set_text_color(id(rail_tr_status), rail_stops::status_color(k));
             std::string plat = d["p"] | "";
             set(id(rail_tr_plat), plat.empty() ? "TBC" : plat);
             JsonVariant due = d["due"];

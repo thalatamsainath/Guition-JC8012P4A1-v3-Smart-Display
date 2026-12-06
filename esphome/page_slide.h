@@ -528,8 +528,15 @@ inline void render_target(RuntimeState &st, int target, bool announce) {
   lvgl_rotation::set_output_paused(false);
   lvgl_rotation::set_render_target(st.snap_b);
   set_tile_quiet(st, st.tiles[target]);
-  if (announce) lv_obj_send_event(st.tv, LV_EVENT_VALUE_CHANGED, nullptr);
-  if (auto *screen = lv_screen_active()) lv_obj_invalidate(screen);
+  if (announce) {
+    lv_obj_send_event(st.tv, LV_EVENT_VALUE_CHANGED, nullptr);
+    if (auto *screen = lv_screen_active()) lv_obj_invalidate(screen);
+  } else {
+    // Interactive drag only composites the content area; skip rendering the 1280x80 top bar.
+    lv_area_t content{0, static_cast<int32_t>(TOPBAR_W), static_cast<int32_t>(st.fb_h) - 1,
+                      static_cast<int32_t>(st.fb_w) - 1};
+    lv_inv_area(lv_display_get_default(), &content);
+  }
   lv_refr_now(lv_display_get_default());
   lvgl_rotation::set_render_target(nullptr);
 }
@@ -623,9 +630,10 @@ inline void poll_timer_cb(lv_timer_t * /*timer*/) {
 
   // 1. Repaint once after a slide/drag lands if LVGL queued updates while dpi_fb output was paused.
   if (st.just_finished.exchange(false, std::memory_order_acq_rel)) {
-    if (lvgl_rotation::take_dirty_while_paused()) {
-      if (lv_obj_t *scr = lv_screen_active()) {
-        lv_obj_invalidate(scr);
+    lv_area_t dirty{};
+    if (lvgl_rotation::take_dirty_area_while_paused(dirty)) {
+      if (lv_display_t *disp = lv_display_get_default()) {
+        lv_inv_area(disp, &dirty);
       }
     }
   }

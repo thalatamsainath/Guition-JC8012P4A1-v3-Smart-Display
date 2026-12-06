@@ -37,3 +37,5 @@ obj:
               text: "15 s"
               text_font: font_xl
               text_color: ${ui_peach}
+              width: 140
+              text_align: CENTER

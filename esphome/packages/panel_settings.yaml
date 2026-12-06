@@ -846,7 +846,16 @@ script:
                                                         st.app_label, st.app_slot ? (unsigned) (st.app_used * 100ULL / st.app_slot) : 0U));
               set_text(id(set_nvs_val), str_sprintf("%u of %u entries", (unsigned) st.nvs_used, (unsigned) st.nvs_total));
               lv_bar_set_value(id(set_nvs_bar), st.nvs_total ? static_cast<int32_t>(st.nvs_used * 100ULL / st.nvs_total) : 0, LV_ANIM_OFF);
-              set_text(id(set_rot_val), lvgl_rotation::status());
+              // Break 1 Hz self-sustaining redraw loop: lvgl_rotation::status() embeds live cpu/ppa band counts.
+              static uint32_t last_rot_ms = 0;
+              static bool last_ppa_sw = false;
+              const bool ppa_sw = id(ppa_rotation_switch).state;
+              const uint32_t now_ms = millis();
+              if (last_rot_ms == 0 || last_ppa_sw != ppa_sw || now_ms - last_rot_ms >= 10000) {
+                last_rot_ms = now_ms;
+                last_ppa_sw = ppa_sw;
+                set_text(id(set_rot_val), lvgl_rotation::status());
+              }
               set_text(id(set_slide_val), page_slide::last_stats());
               const auto &cs = id(cam_stream_sensor).state;
               set_text(id(set_cam_val), cs.empty() ? std::string("Off") : cs);

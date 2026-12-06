@@ -19,20 +19,46 @@ inline void set_text(lv_obj_t *label, const char *text) {
 
 inline void set_text(lv_obj_t *label, const std::string &text) { set_text(label, text.c_str()); }
 
-inline void set_text_color(lv_obj_t *obj, uint32_t hex) {
+inline void set_text_color(lv_obj_t *obj, lv_color_t next) {
   if (obj == nullptr) return;
-  const lv_color_t next = lv_color_hex(hex);
   if (!lv_color_eq(lv_obj_get_style_text_color(obj, LV_PART_MAIN), next)) {
     lv_obj_set_style_text_color(obj, next, 0);
   }
 }
 
-inline void set_bg_color(lv_obj_t *obj, uint32_t hex) {
+inline void set_text_color(lv_obj_t *obj, uint32_t hex) { set_text_color(obj, lv_color_hex(hex)); }
+
+inline void set_bg_color(lv_obj_t *obj, lv_color_t next) {
   if (obj == nullptr) return;
-  const lv_color_t next = lv_color_hex(hex);
   if (!lv_color_eq(lv_obj_get_style_bg_color(obj, LV_PART_MAIN), next)) {
     lv_obj_set_style_bg_color(obj, next, 0);
   }
+}
+
+inline void set_bg_color(lv_obj_t *obj, uint32_t hex) { set_bg_color(obj, lv_color_hex(hex)); }
+
+inline void set_opa(lv_obj_t *obj, lv_opa_t opa) {
+  if (obj == nullptr) return;
+  if (lv_obj_get_style_opa(obj, LV_PART_MAIN) != opa) lv_obj_set_style_opa(obj, opa, 0);
+}
+
+inline void set_bg_opa(lv_obj_t *obj, lv_opa_t opa) {
+  if (obj == nullptr) return;
+  if (lv_obj_get_style_bg_opa(obj, LV_PART_MAIN) != opa) lv_obj_set_style_bg_opa(obj, opa, 0);
+}
+
+inline void set_border_color(lv_obj_t *obj, lv_color_t next) {
+  if (obj == nullptr) return;
+  if (!lv_color_eq(lv_obj_get_style_border_color(obj, LV_PART_MAIN), next)) {
+    lv_obj_set_style_border_color(obj, next, 0);
+  }
+}
+
+inline void set_border_color(lv_obj_t *obj, uint32_t hex) { set_border_color(obj, lv_color_hex(hex)); }
+
+inline void set_border_width(lv_obj_t *obj, int32_t w) {
+  if (obj == nullptr) return;
+  if (lv_obj_get_style_border_width(obj, LV_PART_MAIN) != w) lv_obj_set_style_border_width(obj, w, 0);
 }
 
 inline lv_obj_t *box(lv_obj_t *parent) {

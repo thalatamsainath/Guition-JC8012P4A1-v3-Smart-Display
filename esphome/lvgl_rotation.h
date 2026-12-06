@@ -79,8 +79,9 @@ struct RuntimeState {
   bool ppa_ready{false};    // client + completion callback registered
   bool ppa_allowed{true};   // "PPA Rotation" switch
   bool ppa_tripped{false};  // a job timed out; PPA stays off until re-armed
-  std::atomic<bool> output_paused{false};       // true while Core 0 page_slide owns dpi_fb
-  std::atomic<bool> dirty_while_paused{false};  // LVGL tried to flush while paused -> repaint once after landing
+  std::atomic<bool> output_paused{false};  // true while Core 0 page_slide owns dpi_fb
+  bool paused_dirty_valid{false};          // Core 1 LVGL loop only: bounding box of suppressed flushes
+  lv_area_t paused_dirty_area{0, 0, 0, 0};
   uint32_t timeouts{0};
   uint32_t trip_ms{0};
   uint32_t ppa_bands{0};
@@ -226,8 +227,16 @@ inline void rotate90_cpu_direct(RuntimeState &st, const uint16_t *src, int32_t w
                                 int32_t y1) {
   uint16_t *row0 = st.render_fb + static_cast<size_t>(y1) * st.dpi_w;
   rotate90_tiled(src, row0 + x1, width, height, static_cast<int32_t>(st.dpi_w));
-  esp_cache_msync(row0, static_cast<size_t>(width) * st.dpi_w * sizeof(uint16_t),
-                  ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+  if (static_cast<uint32_t>(height) * 2U >= st.dpi_w || width > 128) {
+    esp_cache_msync(row0, static_cast<size_t>(width) * st.dpi_w * sizeof(uint16_t),
+                    ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+  } else {
+    const size_t span_bytes = static_cast<size_t>(height) * sizeof(uint16_t);
+    for (int32_t dy = 0; dy < width; dy++) {
+      esp_cache_msync(row0 + dy * st.dpi_w + x1, span_bytes,
+                      ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+    }
+  }
 }
 
 inline void flush_cb(lv_display_t *disp_drv, const lv_area_t *area, uint8_t *color_p) {
@@ -238,10 +247,20 @@ inline void flush_cb(lv_display_t *disp_drv, const lv_area_t *area, uint8_t *col
     return;
   }
 
-  // While Core 0 page_slide owns live dpi_fb, hold back stray LVGL flushes (clock/sensors/camera)
-  // so they don't tear across the sliding snapshot or contend on PPA.
+  // While Core 0 page_slide owns live dpi_fb, hold back stray LVGL flushes (clock/sensors/tab pills)
+  // and record their tight union rect so post-slide landing only repaints what actually changed.
   if (st.render_fb == st.dpi_fb && st.output_paused.load(std::memory_order_acquire)) {
-    st.dirty_while_paused.store(true, std::memory_order_release);
+    if (area != nullptr) {
+      if (!st.paused_dirty_valid) {
+        st.paused_dirty_area = *area;
+        st.paused_dirty_valid = true;
+      } else {
+        st.paused_dirty_area.x1 = std::min(st.paused_dirty_area.x1, area->x1);
+        st.paused_dirty_area.y1 = std::min(st.paused_dirty_area.y1, area->y1);
+        st.paused_dirty_area.x2 = std::max(st.paused_dirty_area.x2, area->x2);
+        st.paused_dirty_area.y2 = std::max(st.paused_dirty_area.y2, area->y2);
+      }
+    }
     lv_display_flush_ready(disp_drv);
     return;
   }
@@ -349,13 +368,22 @@ inline void set_render_target(uint16_t *fb) {
 inline void set_output_paused(bool paused) {
   auto &st = detail::state();
   if (paused) {
-    st.dirty_while_paused.store(false, std::memory_order_release);
+    st.paused_dirty_valid = false;
   }
   st.output_paused.store(paused, std::memory_order_release);
 }
 
+inline bool take_dirty_area_while_paused(lv_area_t &out) {
+  auto &st = detail::state();
+  if (!st.paused_dirty_valid) return false;
+  out = st.paused_dirty_area;
+  st.paused_dirty_valid = false;
+  return true;
+}
+
 inline bool take_dirty_while_paused() {
-  return detail::state().dirty_while_paused.exchange(false, std::memory_order_acq_rel);
+  lv_area_t unused{};
+  return take_dirty_area_while_paused(unused);
 }
 
 

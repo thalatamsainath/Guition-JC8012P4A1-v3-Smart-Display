@@ -131,7 +131,7 @@ script:
             case 3: {
               net_panel::refresh_info(id(net_hero_ssid), id(net_hero_sub), id(net_hero_chip_l), id(net_ov_wifi_sub));
               const bool online = wifi::global_wifi_component->is_connected();
-              lv_obj_set_style_bg_color(id(net_hero_dot), lv_color_hex(online ? ${ui_success} : ${ui_error}), 0);
+              panel_label::set_bg_color(id(net_hero_dot), online ? ${ui_success} : ${ui_error});
               std::string bt;
               if (!bt_on) bt = "Off";
               else if (!bt_active) bt = "Starting…";

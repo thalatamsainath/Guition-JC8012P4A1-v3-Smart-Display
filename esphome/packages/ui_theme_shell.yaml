@@ -323,11 +323,13 @@ lvgl:
                 id: topbar_clock
                 text: "--:--"
                 text_font: font_md
+                width: 72
             - label:
                 id: topbar_temp
                 text: "--.-°"
                 text_font: font_sm
                 text_color: ${ui_muted}
+                width: 66
 
       # Separate circular Settings button positioned just before Home.
       - button:
@@ -655,7 +657,9 @@ lvgl:
                   then:
                     - lambda: |-
                         // Page-local pop-ups/streams should close when swiping away from their page.
-                        if (tile != id(tile_today)) {
+                        if (tile == id(tile_today)) {
+                          today_page::flush_pending();
+                        } else {
                           lv_obj_set_hidden(id(today_cal_popup), true);
                           lv_obj_set_hidden(id(today_todo_popup), true);
                         }

@@ -234,4 +234,5 @@ obj:
                           text_color: ${ui_muted}
                           long_mode: DOT
                           width: 100%
+                          height: 24
 

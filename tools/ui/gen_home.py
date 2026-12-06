@@ -619,9 +619,7 @@ def light_modes_sensor(i):
 
 
 topbar = """\
-      - lvgl.label.update:
-          id: topbar_temp
-          text: !lambda 'return std::isnan(x) ? std::string("--") : str_sprintf("%.1f°", x);'
+      - lambda: 'panel_label::set_text(id(topbar_temp), std::isnan(x) ? std::string("--") : str_sprintf("%.1f°", x));'
 """
 
 
@@ -631,10 +629,9 @@ def temp_sensor(n, extra=""):
     id: ha_temp_{n}
     entity_id: ${{temp_{n}_entity}}
     on_value:
-      - lvgl.label.update:
-          id: temp_row_{n}
-          text: !lambda 'return std::isnan(x) ? std::string("--.-°") : str_sprintf("%.1f°", x);'
-      - lambda: 'if (id(rad_ctrl_open)) id(rad_ctrl_sync).execute();'
+      - lambda: |-
+          panel_label::set_text(id(temp_row_{n}), std::isnan(x) ? std::string("--.-°") : str_sprintf("%.1f°", x));
+          if (id(rad_ctrl_open)) id(rad_ctrl_sync).execute();
 {extra}"""
 
 
@@ -645,9 +642,7 @@ def hum_sensor(n):
     entity_id: ${{hum_{n}_entity}}
     internal: true
     on_value:
-      - lvgl.label.update:
-          id: hum_row_{n}
-          text: !lambda 'return std::isnan(x) ? std::string("--") : str_sprintf("%.0f%%", x);'
+      - lambda: 'panel_label::set_text(id(hum_row_{n}), std::isnan(x) ? std::string("--") : str_sprintf("%.0f%%", x));'
 """
 
 
@@ -660,7 +655,7 @@ def rad_sensor(n):
     internal: true
     on_value:
       - lambda: |-
-          lv_obj_set_style_opa(id(rad_flame_{n}), x == "heating" ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+          panel_label::set_opa(id(rad_flame_{n}), x == "heating" ? LV_OPA_COVER : LV_OPA_TRANSP);
           if (id(rad_ctrl_open)) id(rad_ctrl_sync).execute();
 
   - platform: homeassistant
@@ -730,13 +725,13 @@ RAD_SCRIPTS = f"""\
             const float room = rooms[i]->state;
             st += std::isnan(room) ? std::string("  ·  room --.-°") : str_sprintf("  ·  room %.1f°", room);
             panel_label::set_text(sts[i], st);
-            lv_obj_set_style_text_color(sts[i], lv_color_hex(heating ? ${{ui_accent_ink}} : ${{ui_muted}}), 0);
+            panel_label::set_text_color(sts[i], heating ? ${{ui_accent_ink}} : ${{ui_muted}});
             lv_obj_set_hidden(flames[i], !heating);
-            lv_obj_set_style_bg_color(pws[i], lv_color_hex(on ? ${{ui_peach}} : ${{ui_card}}), 0);
-            lv_obj_set_style_text_color(lv_obj_get_child(pws[i], 0), lv_color_hex(on ? ${{ui_ink}} : ${{ui_muted}}), 0);
+            panel_label::set_bg_color(pws[i], on ? ${{ui_peach}} : ${{ui_card}});
+            panel_label::set_text_color(lv_obj_get_child(pws[i], 0), on ? ${{ui_ink}} : ${{ui_muted}});
             const float t = id(rad_targets)[i];
             panel_label::set_text(vals[i], std::isnan(t) ? std::string("--") : str_sprintf("%.1f°", t));
-            lv_obj_set_style_text_color(vals[i], lv_color_hex(on ? ${{ui_ink}} : ${{ui_muted}}), 0);
+            panel_label::set_text_color(vals[i], on ? ${{ui_ink}} : ${{ui_muted}});
           }}
           std::string sub = heating_n ? str_sprintf("%d heating", heating_n) : std::string("None heating");
           if (!std::isnan(id(heat_target))) sub += str_sprintf("  ·  boiler target %.1f°", id(heat_target));
@@ -1002,17 +997,17 @@ script:
                 ? str_sprintf("%d%%", home_light::brightness_percent(level)) : "On";
             lv_obj_set_state(buttons[i], LV_STATE_CHECKED, on);
             panel_label::set_text(labels[i], text);
-            lv_obj_set_style_text_color(labels[i], lv_color_hex(on ? ${{ui_accent_ink}} : ${{ui_muted}}), 0);
-            lv_obj_set_style_bg_color(backgrounds[i], lv_color_hex(on ? ${{ui_peach}} : ${{ui_card}}), 0);
-            lv_obj_set_style_text_color(icons[i], lv_color_hex(on ? ${{ui_ink}} : ${{ui_muted}}), 0);
+            panel_label::set_text_color(labels[i], on ? ${{ui_accent_ink}} : ${{ui_muted}});
+            panel_label::set_bg_color(backgrounds[i], on ? ${{ui_peach}} : ${{ui_card}});
+            panel_label::set_text_color(icons[i], on ? ${{ui_ink}} : ${{ui_muted}});
             if (id(light_ctrl_open) && id(light_ctrl_idx) == index) id(light_ctrl_sync).execute();
           }}
           // Lights chip: how many lights are on (tap its button for all off).
           int lit = 0;
           for (auto *s : states) lit += s->has_state() && s->state ? 1 : 0;
           panel_label::set_text(id(chip_lights_val), lit ? str_sprintf("%d on", lit) : std::string("All off"));
-          lv_obj_set_style_bg_color(id(chip_lights_icon_bg), lv_color_hex(lit ? ${{ui_peach}} : ${{ui_inset}}), 0);
-          lv_obj_set_style_text_color(id(chip_lights_icon), lv_color_hex(lit ? ${{ui_ink}} : ${{ui_muted}}), 0);
+          panel_label::set_bg_color(id(chip_lights_icon_bg), lit ? ${{ui_peach}} : ${{ui_inset}});
+          panel_label::set_text_color(id(chip_lights_icon), lit ? ${{ui_ink}} : ${{ui_muted}});
 
   # Long-press popover for the dimmable Home lights (1..{N_DIM}): brightness, color temp, and RGB swatches by capability.
   - id: open_light_ctrl
@@ -1063,9 +1058,9 @@ script:
           const bool has_bri = has_ct || has_color || modes.find("brightness") != std::string::npos ||
                                !std::isnan(bri_raw) || modes.empty();
 
-          lv_label_set_text(id(light_ctrl_title), NAMES[i]);
-          lv_obj_set_style_bg_color(id(light_ctrl_badge), lv_color_hex(is_on ? ${{ui_peach}} : ${{ui_inset}}), 0);
-          lv_obj_set_style_text_color(id(light_ctrl_icon), lv_color_hex(is_on ? ${{ui_ink}} : ${{ui_muted}}), 0);
+          panel_label::set_text(id(light_ctrl_title), NAMES[i]);
+          panel_label::set_bg_color(id(light_ctrl_badge), is_on ? ${{ui_peach}} : ${{ui_inset}});
+          panel_label::set_text_color(id(light_ctrl_icon), is_on ? ${{ui_ink}} : ${{ui_muted}});
           if (!lv_obj_has_state(id(light_ctrl_sw), LV_STATE_PRESSED)) {{
             if (is_on) lv_obj_add_state(id(light_ctrl_sw), LV_STATE_CHECKED);
             else lv_obj_remove_state(id(light_ctrl_sw), LV_STATE_CHECKED);
@@ -1078,18 +1073,18 @@ script:
           std::string sub = is_on ? "On" : "Off";
           if (is_on && has_bri && !std::isnan(bri_raw)) sub += str_sprintf("  ·  %d%%", bri_pct);
           if (is_on && has_ct && !std::isnan(ct_raw)) sub += str_sprintf("  ·  %d K", ct_k);
-          lv_label_set_text(id(light_ctrl_sub), sub.c_str());
+          panel_label::set_text(id(light_ctrl_sub), sub);
 
           lv_obj_set_hidden(id(light_ctrl_bright_card), !has_bri);
           if (has_bri && !lv_obj_has_state(id(light_ctrl_bright_sl), LV_STATE_PRESSED)) {{
             lv_slider_set_value(id(light_ctrl_bright_sl), bri_pct, LV_ANIM_OFF);
-            lv_label_set_text(id(light_ctrl_bright_val), str_sprintf("%d%%", bri_pct).c_str());
+            panel_label::set_text(id(light_ctrl_bright_val), str_sprintf("%d%%", bri_pct));
           }}
 
           lv_obj_set_hidden(id(light_ctrl_ct_card), !has_ct);
           if (has_ct && !lv_obj_has_state(id(light_ctrl_ct_sl), LV_STATE_PRESSED)) {{
             lv_slider_set_value(id(light_ctrl_ct_sl), ct_k, LV_ANIM_OFF);
-            lv_label_set_text(id(light_ctrl_ct_val), str_sprintf("%d K", ct_k).c_str());
+            panel_label::set_text(id(light_ctrl_ct_val), str_sprintf("%d K", ct_k));
           }}
 
           lv_obj_set_hidden(id(light_ctrl_color_card), !has_color);
@@ -1141,7 +1136,7 @@ script:
             - lambda: |-
                 const int k = std::max(2000, std::min(6500, kelvin));
                 lv_slider_set_value(id(light_ctrl_ct_sl), k, LV_ANIM_OFF);
-                lv_label_set_text(id(light_ctrl_ct_val), str_sprintf("%d K", k).c_str());
+                panel_label::set_text(id(light_ctrl_ct_val), str_sprintf("%d K", k));
             - homeassistant.action:
                 action: light.turn_on
                 data:
@@ -1200,11 +1195,11 @@ script:
           else if (std::isnan(t)) meta = heating ? "Heating" : "Idle";
           else meta = heating ? str_sprintf("Heating to %.1f°", t) : str_sprintf("Idle  ·  target %.1f°", t);
           panel_label::set_text(id(heat_meta), meta);
-          lv_obj_set_style_text_color(id(heat_meta), lv_color_hex(heating ? ${{ui_accent_ink}} : ${{ui_muted}}), 0);
+          panel_label::set_text_color(id(heat_meta), heating ? ${{ui_accent_ink}} : ${{ui_muted}});
           lv_obj_set_hidden(id(heat_flame), !heating);
           panel_label::set_text(id(heat_target_lbl), off || std::isnan(t) ? std::string("--") : str_sprintf("%.1f°", t));
-          lv_obj_set_style_text_color(id(heat_target_lbl), lv_color_hex(off ? ${{ui_muted}} : ${{ui_ink}}), 0);
-          lv_obj_set_style_bg_color(id(heat_power_btn), lv_color_hex(off ? ${{ui_inset}} : ${{ui_peach}}), 0);
+          panel_label::set_text_color(id(heat_target_lbl), off ? ${{ui_muted}} : ${{ui_ink}});
+          panel_label::set_bg_color(id(heat_power_btn), off ? ${{ui_inset}} : ${{ui_peach}});
 
   # Keeps the outdoor weather globals current for the Nightstand.
   - id: refresh_weather_chip
@@ -1226,7 +1221,7 @@ script:
                                                               : str_sprintf("Indoor air  ·  PM2.5 %.0f", pm));
           // The Echo's VOC is an unscaled index, so only PM2.5 (WHO 24 h limit) marks the air as poor.
           const bool poor = !std::isnan(pm) && pm > 35;
-          lv_obj_set_style_bg_color(id(chip_air_icon_bg), lv_color_hex(poor ? ${{ui_peach}} : ${{ui_inset}}), 0);
+          panel_label::set_bg_color(id(chip_air_icon_bg), poor ? ${{ui_peach}} : ${{ui_inset}});
 
   - id: refresh_vacuum_chip
     then:
@@ -1275,9 +1270,9 @@ script:
           const size_t first = 7 - days.size();   // right-align so the newest day is always the last bar
           for (size_t c = 0; c < 7; c++) {{
             const bool used = c >= first;
-            lv_obj_set_style_opa(vals[c], used ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-            lv_obj_set_style_opa(bars[c], used ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-            lv_obj_set_style_opa(labels[c], used ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            panel_label::set_opa(vals[c], used ? LV_OPA_COVER : LV_OPA_TRANSP);
+            panel_label::set_opa(bars[c], used ? LV_OPA_COVER : LV_OPA_TRANSP);
+            panel_label::set_opa(labels[c], used ? LV_OPA_COVER : LV_OPA_TRANSP);
             if (!used) continue;
             const Day &d = days[c - first];
             const bool today = have_today && c == 6;
@@ -1285,11 +1280,12 @@ script:
             mktime(&tm);
             panel_label::set_text(vals[c], d.v >= 10 ? str_sprintf("%.0f", d.v) : str_sprintf("%.1f", d.v));
             panel_label::set_text(labels[c], WD[tm.tm_wday % 7]);   // today: same label, accent colour
-            lv_obj_set_height(bars[c], std::max(4, static_cast<int>(54.0f * d.v / peak + 0.5f)));
-            lv_obj_set_style_bg_color(bars[c], lv_color_hex(today ? ${{ui_peach}} : ${{ui_sage_deep}}), 0);
+            const int bh = std::max(4, static_cast<int>(54.0f * d.v / peak + 0.5f));
+            if (lv_obj_get_height(bars[c]) != bh) lv_obj_set_height(bars[c], bh);
+            panel_label::set_bg_color(bars[c], today ? ${{ui_peach}} : ${{ui_sage_deep}});
             const uint32_t txt = today ? ${{ui_accent_ink}} : ${{ui_muted}};
-            lv_obj_set_style_text_color(vals[c], lv_color_hex(txt), 0);
-            lv_obj_set_style_text_color(labels[c], lv_color_hex(txt), 0);
+            panel_label::set_text_color(vals[c], txt);
+            panel_label::set_text_color(labels[c], txt);
           }}
           panel_label::set_text(id(energy_total_lbl), days.empty() ? std::string("7 days")
                                                                    : str_sprintf("7 days  ·  %.1f kWh", total));
@@ -1330,9 +1326,7 @@ sensor:
     entity_id: ${{thermostat_entity}}
     attribute: current_temperature
     on_value:
-      - lvgl.label.update:
-          id: heat_current
-          text: !lambda 'return std::isnan(x) ? std::string("--.-°") : str_sprintf("%.1f°", x);'
+      - lambda: 'panel_label::set_text(id(heat_current), std::isnan(x) ? std::string("--.-°") : str_sprintf("%.1f°", x));'
 
   - platform: homeassistant
     id: ha_thermo_target
@@ -1381,17 +1375,14 @@ binary_sensor:
     entity_id: ${{front_door_entity}}
     trigger_on_initial_state: true
     on_state:
-      - lvgl.label.update:
-          id: chip_door_val
-          text: !lambda 'return std::string(x ? "Open" : "Closed");'
-          text_color: !lambda 'return x ? lv_color_hex(${{ui_accent_ink}}) : lv_color_hex(${{ui_ink}});'
-      - lvgl.label.update:
-          id: cam_door_val
-          text: !lambda 'return std::string(x ? "Open" : "Closed");'
-          text_color: !lambda 'return x ? lv_color_hex(${{ui_accent_ink}}) : lv_color_hex(${{ui_ink}});'
-      - lvgl.obj.update:
-          id: chip_door_icon_bg
-          bg_color: !lambda 'return x ? lv_color_hex(${{ui_peach}}) : lv_color_hex(${{ui_inset}});'
+      - lambda: |-
+          const char *lbl = x ? "Open" : "Closed";
+          const uint32_t fg = x ? ${{ui_accent_ink}} : ${{ui_ink}};
+          panel_label::set_text(id(chip_door_val), lbl);
+          panel_label::set_text_color(id(chip_door_val), fg);
+          panel_label::set_text(id(cam_door_val), lbl);
+          panel_label::set_text_color(id(cam_door_val), fg);
+          panel_label::set_bg_color(id(chip_door_icon_bg), x ? ${{ui_peach}} : ${{ui_inset}});
 
   - platform: homeassistant
     id: ha_presence_living
@@ -1399,9 +1390,7 @@ binary_sensor:
     internal: true
     trigger_on_initial_state: true
     on_state:
-      - lvgl.label.update:
-          id: pres_living_lbl
-          text: !lambda 'return std::string(x ? "Occupied" : "Empty");'
+      - lambda: 'panel_label::set_text(id(pres_living_lbl), x ? "Occupied" : "Empty");'
 
   - platform: homeassistant
     id: ha_in_bed
@@ -1409,9 +1398,7 @@ binary_sensor:
     internal: true
     trigger_on_initial_state: true
     on_state:
-      - lvgl.label.update:
-          id: pres_bed_lbl
-          text: !lambda 'return std::string(x ? "In bed" : "Not in bed");'
+      - lambda: 'panel_label::set_text(id(pres_bed_lbl), x ? "In bed" : "Not in bed");'
 
 {"".join(light_bs(i) for i in STATEFUL)}"""
 

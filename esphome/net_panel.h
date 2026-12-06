@@ -782,7 +782,7 @@ inline void refresh_bt(lv_obj_t *count_label, bool enabled, bool active, bool sc
     detail::set_text(r.icon, d.icon);
     const bool named = !d.name.empty();
     detail::set_text(r.title, named ? d.name : (d.vendor.empty() ? std::string("Unknown device") : d.vendor + " device"));
-    lv_obj_set_style_text_color(r.title, lv_color_hex(named ? theme_palette::key(theme_palette::INK) : theme_palette::key(theme_palette::MUTED)), 0);
+    panel_label::set_text_color(r.title, named ? theme_palette::key(theme_palette::INK) : theme_palette::key(theme_palette::MUTED));
     detail::set_text(r.sub, d.mac + (d.random ? " \xC2\xB7 random address" : "") + " \xC2\xB7 " + detail::dbm(d.rssi));
     detail::set_text(r.right, detail::sig_bars(d.rssi));
   }

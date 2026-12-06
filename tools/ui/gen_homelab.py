@@ -71,7 +71,7 @@ def header(icon, key, title, sub_id, sub):
 """
 
 
-def stat(x, y, value_id, caption, caption_id=None, value_font="font_lg", icon=None, icon_color=None):
+def stat(x, y, value_id, caption, caption_id=None, value_font="font_lg", icon=None, icon_color=None, width="SIZE_CONTENT"):
     cap_id = f"id: {caption_id}, " if caption_id else ""
     icon_w = f"""\
       - label: {{ text: "\\u{icon}", text_font: {MI}, text_color: "${{{icon_color}}}" }}
@@ -80,7 +80,7 @@ def stat(x, y, value_id, caption, caption_id=None, value_font="font_lg", icon=No
 - obj:
     x: {x}
     y: {y}
-    width: SIZE_CONTENT
+    width: {width}
     height: SIZE_CONTENT
 {ind(PLAIN, 4)}
     layout:
@@ -215,7 +215,7 @@ pve_tile = card(COL_X[0], ROW1_Y, ROW1_H, header("E875", "pve", "Proxmox", "hl_p
       flex_flow: ROW
       pad_column: 30
     widgets:
-{ind(stat(0, 0, "hl_pve_cpu", "CPU", value_font="font_xl"), 6)}{ind(stat(0, 0, "hl_pve_ram", "RAM", caption_id="hl_pve_ram_cap", value_font="font_xl"), 6)}\
+{ind(stat(0, 0, "hl_pve_cpu", "CPU", value_font="font_xl", width=136), 6)}{ind(stat(0, 0, "hl_pve_ram", "RAM", caption_id="hl_pve_ram_cap", value_font="font_xl"), 6)}\
 - label: {{ id: hl_pve_foot, text: "--", text_font: font_caption, text_color: "${{ui_muted}}", align: BOTTOM_LEFT, y: -6, width: 352, long_mode: DOT }}
 """)
 

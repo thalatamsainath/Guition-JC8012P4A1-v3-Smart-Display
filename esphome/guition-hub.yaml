@@ -333,9 +333,12 @@ interval:
       - lambda: |-
           if (async_image::has_ready()) {
             bool failed = false;
-            if (const auto *dsc = async_image::take_ready(async_image::Slot::RADAR)) {
+            bool radar_changed = false;
+            if (const auto *dsc = async_image::take_ready(async_image::Slot::RADAR, nullptr, &radar_changed)) {
               id(radar_updated_at) = millis();
-              lv_image_set_src(id(radar_img_widget), dsc);
+              if (radar_changed || lv_image_get_src(id(radar_img_widget)) != dsc) {
+                lv_image_set_src(id(radar_img_widget), dsc);
+              }
             }
             bool cam_changed = false;
             if (const auto *dsc = async_image::take_ready(async_image::Slot::CAMERA, nullptr, &cam_changed)) {
@@ -393,7 +396,9 @@ interval:
               id(br_apply).execute(code, body);
             }
             if (async_http::take_ready(async_http::Slot::TODAY, code, body)) {
-              if (code == 200 && today_page::apply(body)) id(today_loaded) = true;
+              const bool visible = lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today) &&
+                                   !id(panel_screen_off) && !id(nightstand_open);
+              if (code == 200 && today_page::apply_or_defer(body, visible)) id(today_loaded) = true;
               else ESP_LOGW("today", "fetch failed (%d)", code);
             }
           }
@@ -517,5 +522,5 @@ packages:
   # Optional, experimental: Thread router / border router on the onboard ESP32-C6. Needs the Thread C6
   # firmware and a thread_tlv secret; see docs/thread.md before uncommenting.
   # thread: !include packages/thread_router.yaml
-  # Optional: uncomment to add the "Benchmark Redraw" button & "Full Redraw Time" sensor.
+  # Diagnostic benchmark package (uncomment temporarily to run live redraw/dirty benchmarks).
   # benchmark: !include packages/benchmark_redraw.yaml

@@ -188,12 +188,15 @@ widgets:
             text: "--:--"
             text_font: font_caption
             text_color: ${{ui_muted}}
+            width: 56
             y: 400
         - label:
             id: music_duration_lbl
             text: "--:--"
             text_font: font_caption
             text_color: ${{ui_muted}}
+            width: 56
+            text_align: RIGHT
             align: TOP_RIGHT
             y: 400
         # Transport

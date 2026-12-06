@@ -138,11 +138,11 @@ inline void flip_exec_cb(void *var, int32_t p) {
 
     lv_obj_set_pos(t->flap, 0, y);
     lv_obj_set_size(t->flap, CARD_INNER_W, h);
-    lv_obj_set_style_radius(t->flap, rad, 0);
+    if (lv_obj_get_style_radius(t->flap, LV_PART_MAIN) != rad) lv_obj_set_style_radius(t->flap, rad, 0);
     lv_obj_set_style_bg_color(t->flap, bg, 0);
     update_flap_fill(t, rad, h - rad, bg);
     lv_obj_set_style_text_color(t->flap_lbl, lv_color_hex(lerp_rgb(col().txt_lit, col().txt_dim, e)), 0);
-    lv_obj_align(t->flap_lbl, LV_ALIGN_CENTER, 0, lbl_y);
+    lv_obj_set_y(t->flap_lbl, lbl_y);
   } else {
     // Phase 2: NEW bottom half unfolds down from the hinge (mechanical ease-out snap).
     if (!t->phase2_set) {
@@ -160,11 +160,11 @@ inline void flip_exec_cb(void *var, int32_t p) {
 
     lv_obj_set_pos(t->flap, 0, BOT_Y);
     lv_obj_set_size(t->flap, CARD_INNER_W, h);
-    lv_obj_set_style_radius(t->flap, rad, 0);
+    if (lv_obj_get_style_radius(t->flap, LV_PART_MAIN) != rad) lv_obj_set_style_radius(t->flap, rad, 0);
     lv_obj_set_style_bg_color(t->flap, bg, 0);
     update_flap_fill(t, rad, 0, bg);
     lv_obj_set_style_text_color(t->flap_lbl, lv_color_hex(lerp_rgb(col().txt_dim, col().txt_lit, e)), 0);
-    lv_obj_align(t->flap_lbl, LV_ALIGN_CENTER, 0, lbl_y);
+    lv_obj_set_y(t->flap_lbl, lbl_y);
   }
 }
 
@@ -311,7 +311,9 @@ inline void install(lv_obj_t *hour_card, lv_obj_t *min_card, const lv_font_t *fo
 // White panels with dark digits (true) or dark panels with light digits (false).
 inline void set_light(bool light) {
   auto &s = detail::state();
-  s.c = light ? &detail::LIGHT : &detail::DARK;
+  const detail::Colours *next = light ? &detail::LIGHT : &detail::DARK;
+  if (s.c == next) return;
+  s.c = next;
   if (!s.installed) return;
   if (s.hour.flipping) detail::apply_instant(s.hour, s.hour.target);
   if (s.min.flipping) detail::apply_instant(s.min, s.min.target);

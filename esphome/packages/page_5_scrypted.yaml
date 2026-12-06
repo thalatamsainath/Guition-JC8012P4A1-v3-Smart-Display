@@ -85,7 +85,7 @@ widgets:
                   align: BOTTOM_LEFT
                   x: 16
                   y: -16
-                  width: SIZE_CONTENT
+                  width: 112
                   height: 36
                   radius: 18
                   bg_color: ${ui_card}
@@ -101,6 +101,8 @@ widgets:
                         id: cam_time_lbl
                         text: ""
                         text_font: font_caption
+                        width: 84
+                        text_align: CENTER
                         align: CENTER
 
   # ---------- Side panel ----------

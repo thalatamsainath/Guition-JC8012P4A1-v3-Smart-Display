@@ -20,6 +20,7 @@
 #include "esphome/components/json/json_util.h"
 #include "esphome/core/helpers.h"
 #include "lvgl.h"
+#include "panel_label.h"
 #include "theme_palette.h"
 #include "weather_icons.h"
 
@@ -74,6 +75,10 @@ struct State {
   Fonts f{};
   uint32_t applied_hash{0};
   size_t applied_size{0};
+  bool has_wx_hourly{false}, has_wx_week{false}, has_cal{false}, has_todo{false}, has_notes{false};
+  uint32_t wx_hourly_hash{0}, wx_week_hash{0}, cal_hash{0}, todo_hash{0}, notes_hash{0};
+  std::string pending_body;
+  bool has_pending{false};
   TodoCb on_todo;
   DismissCb on_dismiss;
   std::vector<lv_point_precise_t> pts;  // lv_line keeps a pointer to its points
@@ -138,6 +143,75 @@ inline void clean_except(lv_obj_t *parent, lv_obj_t *keep) {
     lv_obj_t *child = lv_obj_get_child(parent, i);
     if (child != keep) lv_obj_delete(child);
   }
+}
+
+inline void mix_bytes(uint32_t &h, const void *data, size_t n) {
+  const auto *p = static_cast<const uint8_t *>(data);
+  for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+}
+inline void mix_str(uint32_t &h, const std::string &v) {
+  const uint32_t len = static_cast<uint32_t>(v.size());
+  mix_bytes(h, &len, sizeof(len));
+  if (len) mix_bytes(h, v.data(), len);
+}
+template <typename T> inline void mix_val(uint32_t &h, const T &v) { mix_bytes(h, &v, sizeof(v)); }
+
+inline uint32_t hash_hours(const std::vector<Hour> &h) {
+  uint32_t acc = 2166136261u;
+  for (const auto &x : h) {
+    mix_str(acc, x.time);
+    mix_str(acc, x.key);
+    mix_val(acc, x.rain_mm);
+    mix_val(acc, x.temp);
+  }
+  return acc;
+}
+inline uint32_t hash_days(const std::vector<Day> &d) {
+  uint32_t acc = 2166136261u;
+  for (const auto &x : d) {
+    mix_str(acc, x.name);
+    mix_str(acc, x.key);
+    mix_val(acc, x.lo);
+    mix_val(acc, x.hi);
+  }
+  return acc;
+}
+inline uint32_t hash_events(const std::vector<Event> &ev, const char *next, const char *more) {
+  uint32_t acc = 2166136261u;
+  mix_str(acc, next != nullptr ? std::string(next) : std::string());
+  mix_str(acc, more != nullptr ? std::string(more) : std::string());
+  for (const auto &e : ev) {
+    mix_str(acc, e.start);
+    mix_str(acc, e.end);
+    mix_str(acc, e.title);
+    mix_str(acc, e.where);
+    mix_str(acc, e.group);
+    mix_str(acc, e.rel);
+    mix_val(acc, e.cal);
+    mix_val(acc, e.today);
+  }
+  return acc;
+}
+inline uint32_t hash_todos(const std::vector<Todo> &todos) {
+  uint32_t acc = 2166136261u;
+  for (const auto &t : todos) {
+    mix_str(acc, t.entity);
+    mix_str(acc, t.uid);
+    mix_str(acc, t.title);
+    mix_str(acc, t.due);
+    mix_val(acc, t.done);
+  }
+  return acc;
+}
+inline uint32_t hash_notes(const std::vector<Note> &notes) {
+  uint32_t acc = 2166136261u;
+  for (const auto &n : notes) {
+    mix_str(acc, n.id);
+    mix_str(acc, n.title);
+    mix_str(acc, n.sub);
+    mix_val(acc, n.warn);
+  }
+  return acc;
 }
 
 // ---------------------------------------------------------------- weather
@@ -327,6 +401,7 @@ inline void on_todo_click(lv_event_t *e) {
   if (s.todo_stale || i >= s.todos.size()) return;
   Todo &t = s.todos[i];
   s.applied_size = 0;
+  s.has_todo = false;
   t.done = !t.done;
   if (s.on_todo) s.on_todo(t.entity, t.uid, t.done);
   // Rebuild after this event returns: the clicked row is one of the objects being replaced.
@@ -397,6 +472,7 @@ inline void on_dismiss_click(lv_event_t *e) {
   if (s.notes_stale || i >= s.notes.size()) return;
   if (s.on_dismiss) s.on_dismiss(s.notes[i].id);
   s.applied_size = 0;
+  s.has_notes = false;
   s.notes.erase(s.notes.begin() + i);
   s.notes_stale = true;
   lv_async_call([](void *) { render_notes(); }, nullptr);
@@ -481,23 +557,33 @@ inline bool apply(const std::string &body) {
     JsonObject wx = root["wx"];
     if (!wx.isNull()) {
       const auto &condition = weather_icons::lookup(wx["i"] | "cloudy");
-      lv_label_set_text(s.ui.wx_icon, condition.glyph);
-      lv_obj_set_style_text_color(s.ui.wx_icon, lv_color_hex(detail::wx_colour(condition.tone)), 0);
+      panel_label::set_text(s.ui.wx_icon, condition.glyph);
+      panel_label::set_text_color(s.ui.wx_icon, detail::wx_colour(condition.tone));
       if (wx["t"].is<float>() && std::isfinite(wx["t"].as<float>()))
         snprintf(buf, sizeof(buf), "%ld°", std::lround(wx["t"].as<float>()));
       else snprintf(buf, sizeof(buf), "--");
-      lv_label_set_text(s.ui.wx_temp, buf);
-      lv_label_set_text(s.ui.wx_cond, wx["c"] | "--");
-      lv_label_set_text(s.ui.wx_sub, wx["sub"] | "");
-      lv_label_set_text(s.ui.wx_note, wx["note"] | "");
-      lv_obj_set_style_text_color(s.ui.wx_note, lv_color_hex((wx["wet"] | false) ? key(theme_palette::LAVENDER_DEEP) : key(theme_palette::MUTED)), 0);
+      panel_label::set_text(s.ui.wx_temp, buf);
+      panel_label::set_text(s.ui.wx_cond, wx["c"] | "--");
+      panel_label::set_text(s.ui.wx_sub, wx["sub"] | "");
+      panel_label::set_text(s.ui.wx_note, wx["note"] | "");
+      panel_label::set_text_color(s.ui.wx_note, (wx["wet"] | false) ? key(theme_palette::LAVENDER_DEEP) : key(theme_palette::MUTED));
       std::vector<Hour> hours;
       for (JsonObject h : wx["h"].as<JsonArray>())
         hours.push_back({h["t"] | "", h["i"] | "cloudy", h["r"] | 0.0f, h["v"] | 0});
+      const uint32_t hh = detail::hash_hours(hours);
+      if (!s.has_wx_hourly || s.wx_hourly_hash != hh) {
+        detail::build_hourly(hours);
+        s.wx_hourly_hash = hh;
+        s.has_wx_hourly = true;
+      }
       std::vector<Day> days;
       for (JsonObject d : wx["d"].as<JsonArray>()) days.push_back({d["n"] | "", d["i"] | "cloudy", d["lo"] | 0, d["hi"] | 0});
-      detail::build_hourly(hours);
-      detail::build_week(days);
+      const uint32_t dh = detail::hash_days(days);
+      if (!s.has_wx_week || s.wx_week_hash != dh) {
+        detail::build_week(days);
+        s.wx_week_hash = dh;
+        s.has_wx_week = true;
+      }
     }
 
     JsonArray gl = root["gl"].as<JsonArray>();
@@ -506,38 +592,58 @@ inline bool apply(const std::string &body) {
       lv_obj_set_flag(s.ui.gl_row[i], LV_OBJ_FLAG_HIDDEN, g.isNull());
       if (g.isNull()) continue;
       const std::string kind = g["i"] | "";
-      lv_label_set_text(s.ui.gl_icon[i], kind == "bins" ? "\uE872" : (kind == "train" ? "\uE570" : "\uE430"));
-      lv_label_set_text(s.ui.gl_title[i], g["t"] | "");
-      lv_label_set_text(s.ui.gl_sub[i], g["s"] | "");
+      panel_label::set_text(s.ui.gl_icon[i], kind == "bins" ? "\uE872" : (kind == "train" ? "\uE570" : "\uE430"));
+      panel_label::set_text(s.ui.gl_title[i], g["t"] | "");
+      panel_label::set_text(s.ui.gl_sub[i], g["s"] | "");
     }
 
     JsonObject cal = root["cal"];
     if (!cal.isNull()) {
-      s.events.clear();
+      std::vector<Event> next_events;
       for (JsonObject e : cal["ev"].as<JsonArray>())
-        s.events.push_back({e["t"] | "", e["e"] | "", e["s"] | "", e["l"] | "", e["g"] | "", e["r"] | "", e["c"] | 0,
-                            e["td"] | false});
-      lv_label_set_text(s.ui.cal_next, cal["next"] | "");
-      lv_label_set_text(s.ui.cal_more, cal["more"] | "");
-      detail::render_calendar();
+        next_events.push_back({e["t"] | "", e["e"] | "", e["s"] | "", e["l"] | "", e["g"] | "", e["r"] | "", e["c"] | 0,
+                               e["td"] | false});
+      const char *cal_next = cal["next"] | "";
+      const char *cal_more = cal["more"] | "";
+      panel_label::set_text(s.ui.cal_next, cal_next);
+      panel_label::set_text(s.ui.cal_more, cal_more);
+      const uint32_t ch = detail::hash_events(next_events, cal_next, cal_more);
+      if (!s.has_cal || s.cal_hash != ch) {
+        s.events = std::move(next_events);
+        detail::render_calendar();
+        s.cal_hash = ch;
+        s.has_cal = true;
+      }
     }
 
     JsonObject todo = root["todo"];
     if (!todo.isNull()) {
-      s.todos.clear();
+      std::vector<Todo> next_todos;
       for (JsonObject t : todo["it"].as<JsonArray>())
-        s.todos.push_back({t["e"] | "", t["id"] | "", t["s"] | "", t["d"] | "", t["x"] | false});
-      detail::render_todo();
+        next_todos.push_back({t["e"] | "", t["id"] | "", t["s"] | "", t["d"] | "", t["x"] | false});
+      const uint32_t th = detail::hash_todos(next_todos);
+      if (!s.has_todo || s.todo_stale || s.todo_hash != th) {
+        s.todos = std::move(next_todos);
+        detail::render_todo();
+        s.todo_hash = th;
+        s.has_todo = true;
+      }
     }
 
-    s.notes.clear();
+    std::vector<Note> next_notes;
     for (JsonObject n : root["nt"].as<JsonArray>()) {
       std::string sub = n["m"] | "";
       const std::string when = n["a"] | "";
       if (!when.empty()) sub = sub.empty() ? when : sub + "  ·  " + when;
-      s.notes.push_back({n["id"] | "", n["t"] | "", sub, n["w"] | false});
+      next_notes.push_back({n["id"] | "", n["t"] | "", sub, n["w"] | false});
     }
-    detail::render_notes();
+    const uint32_t nh = detail::hash_notes(next_notes);
+    if (!s.has_notes || s.notes_stale || s.notes_hash != nh) {
+      s.notes = std::move(next_notes);
+      detail::render_notes();
+      s.notes_hash = nh;
+      s.has_notes = true;
+    }
     return true;
   });
   if (applied) {
@@ -545,6 +651,28 @@ inline bool apply(const std::string &body) {
     s.applied_hash = hash;
   }
   return applied;
+}
+
+inline bool apply_or_defer(const std::string &body, bool visible) {
+  auto &s = detail::st();
+  if (body.empty()) return false;
+  if (visible || s.applied_size == 0) {
+    s.has_pending = false;
+    s.pending_body.clear();
+    return apply(body);
+  }
+  s.pending_body = body;
+  s.has_pending = true;
+  return true;
+}
+
+inline void flush_pending() {
+  auto &s = detail::st();
+  if (!s.ready || !s.has_pending) return;
+  std::string body = std::move(s.pending_body);
+  s.pending_body.clear();
+  s.has_pending = false;
+  apply(body);
 }
 
 #ifndef USE_ESP32
