@@ -352,6 +352,8 @@ widgets:
                         data:
                           entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                           media_id: !lambda 'return id(br_id);'
+                        on_error:
+                          - logger.log: {format: "music_assistant.play_media failed: %s", args: ["error.c_str()"], level: WARN}
                   layout:
                     type: FLEX
                     flex_flow: ROW

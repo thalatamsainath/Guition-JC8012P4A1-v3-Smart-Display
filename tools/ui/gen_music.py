@@ -76,12 +76,14 @@ globals:
   - id: art_loaded_url
     type: std::string
     initial_value: '""'
-  - id: art_downloading
-    type: bool
-    initial_value: 'false'
-  - id: art_started_ms
+  # fetch() sequence of the art request that may still land; 0 = none. Older answers are dropped.
+  - id: art_want_seq
     type: uint32_t
     initial_value: '0'
+  # Speaker whose artwork is on screen (-1 = the blank placeholder).
+  - id: art_speaker
+    type: int
+    initial_value: '-1'
   - id: active_speaker
     type: int
     restore_value: true
@@ -94,22 +96,32 @@ globals:
     initial_value: 'std::array<const char *, {N}>{{{ents}}}'
 
 script:
-  # Album art: debounced and fetched off-loop on Core 0 via async_image::fetch().
+  # Album art: debounced and fetched off-loop on Core 0 via async_image::fetch(). The artwork always belongs
+  # to the speaker on screen: it goes blank when that speaker has nothing loaded or another speaker is picked,
+  # and the 16 ms poll in guition-hub.yaml only applies the answer to the latest request (art_want_seq).
   - id: refresh_album_art
     mode: restart
     then:
       - delay: 150ms
       - lambda: |-
-          if (lv_tileview_get_tile_active(id(main_tileview)) != id(tile_music) || id(music_picture).empty())
-            return;
+          const int a = std::clamp(id(active_speaker), 0, {N - 1});
+          const std::string &pic = id(music_picture);
+          if (pic.empty() || a != id(art_speaker)) {{
+            id(art_want_seq) = 0;
+            id(art_loaded_url).clear();
+            id(art_speaker) = -1;
+            const lv_image_dsc_t *blank = id(image_blank)->get_lv_image_dsc();
+            if (lv_image_get_src(id(music_album_art)) != blank) lv_image_set_src(id(music_album_art), blank);
+          }}
+          if (pic.empty() || lv_tileview_get_tile_active(id(main_tileview)) != id(tile_music)) return;
           const std::string url =
-              std::string("${{companion_url}}/api/art.jpg?size=288&src=") + music_helpers::url_encode(id(music_picture));
-          const bool stuck = id(art_downloading) && millis() - id(art_started_ms) > 15000;
-          if (url == id(art_loaded_url) || (id(art_downloading) && !stuck)) return;
+              std::string("${{companion_url}}/api/art.jpg?size=288&src=") + music_helpers::url_encode(pic);
+          if (url == id(art_loaded_url)) return;
           id(art_loaded_url) = url;
-          id(art_downloading) = true;
-          id(art_started_ms) = millis();
-          async_image::fetch(async_image::Slot::ART, url);
+          id(art_speaker) = a;
+          id(art_want_seq) = async_image::fetch(async_image::Slot::ART, url);
+          ESP_LOGI("music", "art fetch sp=%d seq=%u len=%u", a, static_cast<unsigned>(id(art_want_seq)),
+                   static_cast<unsigned>(pic.size()));
 
   # Make speaker `index` the one the panel controls; move playback there if something is playing.
   - id: select_speaker
@@ -122,14 +134,30 @@ script:
               const int cur = std::clamp(id(active_speaker), 0, {N - 1});
               const int target = std::clamp(index, 0, {N - 1});
               std::array<text_sensor::TextSensor *, {N}> st = {arr('state')};
-              return target != cur && st[cur]->state == "playing";
+              const std::string &s = st[cur]->state;
+              const bool transfer = target != cur && (s == "playing" || s == "buffering");
+              ESP_LOGI("music", "select_speaker %d -> %d (state=%s, transfer=%d)", cur, target, s.c_str(), transfer ? 1 : 0);
+              return transfer;
           then:
             - homeassistant.action:
                 action: music_assistant.transfer_queue
                 data:
                   entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(index, 0, {N - 1})]);'
                   source_player: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, {N - 1})]);'
-      - lambda: 'id(active_speaker) = std::clamp(index, 0, {N - 1});'
+                  auto_play: "true"
+                on_error:
+                  - logger.log: {{format: "music_assistant.transfer_queue failed: %s", args: ["error.c_str()"], level: WARN}}
+      - lambda: |-
+          const int cur = std::clamp(id(active_speaker), 0, {N - 1});
+          const int target = std::clamp(index, 0, {N - 1});
+          if (target == cur) return;
+          id(active_speaker) = target;
+          id(art_want_seq) = 0;
+          id(art_speaker) = -1;
+          id(art_loaded_url).clear();
+          id(music_picture).clear();
+          const lv_image_dsc_t *blank = id(image_blank)->get_lv_image_dsc();
+          if (lv_image_get_src(id(music_album_art)) != blank) lv_image_set_src(id(music_album_art), blank);
       - script.execute: refresh_music_ui
 
   # Coalesce bursts: HA sends one update per attribute per speaker, often a dozen at once.
@@ -150,15 +178,28 @@ script:
           sensor::Sensor *volumes[] = {arr('volume')};
           const auto &title = titles[a]->state;
           const auto &artist = artists[a]->state;
-          set_text(id(music_title_lbl), title.empty() ? "Not playing" : title);
-          set_text(id(music_artist_lbl), artist.empty() ? std::string("Ready on ") + names[a] : artist);
-          set_text(id(music_play_btn_lbl), states[a]->state == "playing" ? "\\uE034" : "\\uE037");
+          const auto &st = states[a]->state;
+          const bool offline = st.empty() || st == "off" || st == "unavailable" || st == "unknown";
+          const bool has_media = !offline && (st == "playing" || st == "paused" || st == "buffering" || !title.empty());
+          set_text(id(music_title_lbl), (!has_media || title.empty()) ? "Not playing" : title);
+          set_text(id(music_artist_lbl), (!has_media || artist.empty()) ? std::string("Ready on ") + names[a] : artist);
+          set_text(id(music_play_btn_lbl), st == "playing" ? "\\uE034" : "\\uE037");
           const float volume = volumes[a]->state;
           if (std::isfinite(volume) && !lv_obj_has_state(id(music_vol_slider), LV_STATE_PRESSED)) {{
             lv_slider_set_value(id(music_vol_slider), static_cast<int>(std::clamp(volume, 0.0f, 1.0f) * 100), LV_ANIM_OFF);
           }}
-          const auto &pic = pictures[a]->state;
-          if (pic != id(music_picture)) {{
+          const std::string pic = has_media ? pictures[a]->state : std::string();
+          static int log_sp = -1;
+          static std::string log_st, log_pic;
+          if (a != log_sp || st != log_st || pic != log_pic) {{
+            log_sp = a;
+            log_st = st;
+            log_pic = pic;
+            ESP_LOGI("music", "ui sp=%d state='%s' title='%s' pic='%s'", a, st.c_str(), title.c_str(), pic.c_str());
+          }}
+          if (pic != id(music_picture) ||
+              (!pic.empty() && (a != id(art_speaker) || id(art_loaded_url).empty())) ||
+              (pic.empty() && (id(art_speaker) != -1 || !id(art_loaded_url).empty()))) {{
             id(music_picture) = pic;
             id(refresh_album_art).execute();
           }}
@@ -173,9 +214,13 @@ script:
           std::array<sensor::Sensor *, {N}> dur = {arr('duration')};
           std::array<text_sensor::TextSensor *, {N}> at = {arr('pos_at')};
           std::array<text_sensor::TextSensor *, {N}> st = {arr('state')};
+          std::array<text_sensor::TextSensor *, {N}> titles = {arr('title')};
           const int a = std::clamp(id(active_speaker), 0, {N - 1});
+          const auto &s = st[a]->state;
+          const bool offline = s.empty() || s == "off" || s == "unavailable" || s == "unknown";
+          const bool has_media = !offline && (s == "playing" || s == "paused" || s == "buffering" || !titles[a]->state.empty());
           const float d = dur[a]->state;
-          if (std::isnan(d) || d <= 0) {{
+          if (!has_media || std::isnan(d) || d <= 0) {{
             lv_bar_set_value(id(music_progress), 0, LV_ANIM_OFF);
             panel_label::set_text(id(music_elapsed_lbl), "--:--");
             panel_label::set_text(id(music_duration_lbl), "--:--");

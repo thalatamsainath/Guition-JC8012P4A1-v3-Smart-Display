@@ -530,15 +530,19 @@ namespace async_image {
 enum class Slot : uint8_t { RADAR = 0, CAMERA = 1, ART = 2, COUNT = 3 };
 inline void init() {}
 inline bool has_ready() { return false; }
-inline void fetch(Slot, const std::string &) {}
+inline uint32_t fetch(Slot, const std::string &) { return 0; }
 inline void start_stream(Slot, const std::string &) {}
 inline void stop_stream() {}
 struct StreamStats { bool active; bool connected; uint32_t frames; uint32_t last_frame_ms; uint32_t last_dec_us; bool hw_decode; };
 inline StreamStats stream_stats() { return {false, false, 0, 0, 0, false}; }
-inline const lv_image_dsc_t *take_ready(Slot, bool *out_failed = nullptr, bool *out_changed = nullptr) {
+inline const lv_image_dsc_t *take_ready(Slot, bool *out_failed = nullptr, bool *out_changed = nullptr,
+                                        const uint32_t * = nullptr) {
   if (out_failed != nullptr) *out_failed = false;
   if (out_changed != nullptr) *out_changed = false;
   return nullptr;
+}
+inline const lv_image_dsc_t *take_ready_for(Slot slot, uint32_t, bool *out_failed = nullptr) {
+  return take_ready(slot, out_failed);
 }
 }  // namespace async_image
 """)

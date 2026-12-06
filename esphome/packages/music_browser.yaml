@@ -193,6 +193,8 @@ script:
                       data:
                         entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                         media_id: !lambda 'return id(br_row_id)[index];'
+                      on_error:
+                        - logger.log: {format: "music_assistant.play_media failed: %s", args: ["error.c_str()"], level: WARN}
 
   - id: br_back
     then:

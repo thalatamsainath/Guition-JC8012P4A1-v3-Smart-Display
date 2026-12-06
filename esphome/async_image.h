@@ -77,6 +77,9 @@ struct SlotState {
   // Protected by RuntimeState::lock
   bool pending{false};
   std::string pending_url;
+  uint32_t next_seq{0};     // last sequence number handed out by fetch()
+  uint32_t pending_seq{0};  // request queued in pending_url
+  uint32_t result_seq{0};   // request that produced the current ready/failed result (0 = stream frame)
   bool ready{false};
   bool ready_changed{false};
   bool failed{false};
@@ -222,7 +225,7 @@ inline uint64_t fnv1a_64(const uint8_t *data, size_t len) {
 // and skips claiming/decoding (while still notifying Core 1 so a newly shown widget can bind the existing frame
 // without advancing its "Last frame" timestamp). Never returns the buffer on screen.
 inline uint8_t claim_back_buffer(SlotState &sl, size_t jpg_len, uint64_t jpg_hash, bool &out_unchanged,
-                                 bool skip_dedup = false) {
+                                 bool skip_dedup = false, uint32_t seq = 0) {
   auto &st = state();
   const uint8_t bit = static_cast<uint8_t>(1U << static_cast<size_t>(&sl - st.slots));
   out_unchanged = false;
@@ -233,6 +236,7 @@ inline uint8_t claim_back_buffer(SlotState &sl, size_t jpg_len, uint64_t jpg_has
     xSemaphoreTake(st.lock, portMAX_DELAY);
   }
   if (!skip_dedup && sl.ready && sl.ready_jpg_len == jpg_len && sl.ready_jpg_hash == jpg_hash) {
+    sl.result_seq = seq;
     out_unchanged = true;
     xSemaphoreGive(st.lock);
     return sl.ready_idx;
@@ -246,6 +250,7 @@ inline uint8_t claim_back_buffer(SlotState &sl, size_t jpg_len, uint64_t jpg_has
     sl.ready_changed = false;
     sl.ready = true;
     sl.failed = false;
+    sl.result_seq = seq;
     st.ready_mask.fetch_or(bit, std::memory_order_release);
     out_unchanged = true;
     xSemaphoreGive(st.lock);
@@ -270,9 +275,10 @@ inline uint8_t claim_back_buffer(SlotState &sl, size_t jpg_len, uint64_t jpg_has
 
 // Release the back buffer claimed with claim_back_buffer(); on success it becomes the slot's ready frame.
 inline void publish_locked(SlotState &sl, bool ok, uint8_t idx, uint16_t w, uint16_t h, size_t jpg_len,
-                           uint64_t jpg_hash) {
+                           uint64_t jpg_hash, uint32_t seq = 0) {
   auto &st = state();
   const uint8_t bit = static_cast<uint8_t>(1U << static_cast<size_t>(&sl - st.slots));
+  sl.result_seq = seq;
   if (ok) {
     sl.ready_idx = idx;
     sl.ready_w = w;
@@ -291,13 +297,13 @@ inline void publish_locked(SlotState &sl, bool ok, uint8_t idx, uint16_t w, uint
 }
 
 inline void publish(SlotState &sl, bool ok, uint8_t idx, uint16_t w, uint16_t h, size_t jpg_len, uint64_t jpg_hash,
-                    bool claimed) {
+                    bool claimed, uint32_t seq = 0) {
   auto &st = state();
   xSemaphoreTake(st.lock, portMAX_DELAY);
   if (claimed) {
     sl.writing = false;
   }
-  publish_locked(sl, ok, idx, w, h, jpg_len, jpg_hash);
+  publish_locked(sl, ok, idx, w, h, jpg_len, jpg_hash, seq);
   xSemaphoreGive(st.lock);
 }
 
@@ -393,10 +399,12 @@ inline void worker_task(void * /*arg*/) {
       for (size_t i = 0; i < static_cast<size_t>(Slot::COUNT); i++) {
         auto &sl = st.slots[i];
         std::string url;
+        uint32_t seq = 0;
 
         xSemaphoreTake(st.lock, portMAX_DELAY);
         if (sl.pending) {
           url = sl.pending_url;
+          seq = sl.pending_seq;
           sl.pending = false;
           did_work = true;
         }
@@ -423,15 +431,15 @@ inline void worker_task(void * /*arg*/) {
         if (can_decode) {
           jpg_len = static_cast<size_t>(len);
           jpg_hash = fnv1a_64(st.http_buf, jpg_len);
-          idx = claim_back_buffer(sl, jpg_len, jpg_hash, unchanged);
+          idx = claim_back_buffer(sl, jpg_len, jpg_hash, unchanged, false, seq);
           if (!unchanged) {
             const uint32_t td0 = esphome::millis();
             ok = decode_into(st.decoder, st.http_buf, len, sl, idx, out_w, out_h, &used_hw);
             t_dec = esphome::millis() - td0;
-            publish(sl, ok, idx, out_w, out_h, jpg_len, jpg_hash, true);
+            publish(sl, ok, idx, out_w, out_h, jpg_len, jpg_hash, true, seq);
           }
         } else {
-          publish(sl, false, 0, 0, 0, 0, 0, false);
+          publish(sl, false, 0, 0, 0, 0, 0, false, seq);
         }
 
         if (unchanged) {
@@ -840,23 +848,32 @@ inline void init() {
 inline bool has_ready() { return detail::state().ready_mask.load(std::memory_order_acquire) != 0; }
 
 // Non-blocking enqueue from Core 1 (<10 us). Rapid calls coalesce to the latest URL.
-inline void fetch(Slot slot, const std::string &url) {
+// Returns the request's sequence number (never 0; 0 if nothing was queued): take_ready() reports the sequence
+// that produced each result, so the caller can drop a late answer to a request it has since replaced.
+inline uint32_t fetch(Slot slot, const std::string &url) {
   auto &st = detail::state();
   if (!st.initialized || slot >= Slot::COUNT || url.empty()) {
-    return;
+    return 0;
   }
   auto &sl = st.slots[static_cast<size_t>(slot)];
   xSemaphoreTake(st.lock, portMAX_DELAY);
+  if (++sl.next_seq == 0) sl.next_seq = 1;
+  const uint32_t seq = sl.next_seq;
   sl.pending_url = url;
+  sl.pending_seq = seq;
   sl.pending = true;
   sl.failed = false;
   xSemaphoreGive(st.lock);
   xTaskNotifyGive(st.worker);
+  return seq;
 }
 
 // Returns a pointer to the updated lv_image_dsc_t when a decoded frame is ready for `slot` (Core 1 only).
 // Sets `out_failed = true` if the last fetch failed; `out_changed = true` only when the JPEG bytes changed.
-inline const lv_image_dsc_t *take_ready(Slot slot, bool *out_failed = nullptr, bool *out_changed = nullptr) {
+// With `only_seq`, a result that does not answer fetch() request *only_seq is consumed and dropped without
+// touching the slot's descriptor (which a widget may still be showing); pass 0 there to drop everything.
+inline const lv_image_dsc_t *take_ready(Slot slot, bool *out_failed = nullptr, bool *out_changed = nullptr,
+                                        const uint32_t *only_seq = nullptr) {
   auto &st = detail::state();
   if (out_failed != nullptr) {
     *out_failed = false;
@@ -880,6 +897,15 @@ inline const lv_image_dsc_t *take_ready(Slot slot, bool *out_failed = nullptr, b
   uint16_t h = 0;
 
   xSemaphoreTake(st.lock, portMAX_DELAY);
+  if (only_seq != nullptr && (*only_seq == 0 || sl.result_seq != *only_seq)) {
+    // Stale: the ready frame stays in the back buffer and is overwritten by the next download.
+    sl.ready = false;
+    sl.ready_changed = false;
+    sl.failed = false;
+    st.ready_mask.fetch_and(static_cast<uint8_t>(~bit), std::memory_order_release);
+    xSemaphoreGive(st.lock);
+    return nullptr;
+  }
   if (sl.ready) {
     ready = true;
     changed = sl.ready_changed;
@@ -923,6 +949,12 @@ inline const lv_image_dsc_t *take_ready(Slot slot, bool *out_failed = nullptr, b
   sl.dsc.data_size = static_cast<uint32_t>(w) * h * sizeof(uint16_t);
   sl.dsc.data = reinterpret_cast<const uint8_t *>(sl.buf[idx]);
   return &sl.dsc;
+}
+
+// take_ready() for a one-shot slot whose caller tracks its latest fetch(): returns the image only if it
+// answers request `seq`; an answer to an older request is discarded (0 = nothing wanted, discard all).
+inline const lv_image_dsc_t *take_ready_for(Slot slot, uint32_t seq, bool *out_failed = nullptr) {
+  return take_ready(slot, out_failed, nullptr, &seq);
 }
 
 // Start (or switch) a live MJPEG stream into `slot`. Frames arrive through take_ready() like any other image.

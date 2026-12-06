@@ -358,12 +358,17 @@ interval:
                 lv_image_set_src(target, dsc);
               }
             }
-            if (const auto *dsc = async_image::take_ready(async_image::Slot::ART, &failed)) {
-              id(art_downloading) = false;
+            // Album art: apply only the answer to the latest request, so a download for a speaker the user
+            // has swiped away from (or one that has since gone idle) never lands on the current card.
+            if (const auto *dsc = async_image::take_ready_for(async_image::Slot::ART, id(art_want_seq), &failed)) {
+              id(art_want_seq) = 0;
               lv_image_set_src(id(music_album_art), dsc);
             } else if (failed) {
-              id(art_downloading) = false;
-              id(art_loaded_url) = "";
+              id(art_want_seq) = 0;
+              id(art_speaker) = -1;
+              id(art_loaded_url).clear();
+              lv_image_set_src(id(music_album_art), id(image_blank)->get_lv_image_dsc());
+              ESP_LOGW("music", "art fetch failed");
             }
           }
           if (async_http::has_ready()) {

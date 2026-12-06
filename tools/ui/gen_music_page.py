@@ -364,6 +364,8 @@ widgets:
                         data:
                           entity_id: {ACTIVE_ENTITY}
                           media_id: !lambda 'return id(br_id);'
+                        on_error:
+                          - logger.log: {{format: "music_assistant.play_media failed: %s", args: ["error.c_str()"], level: WARN}}
                   layout:
                     type: FLEX
                     flex_flow: ROW
@@ -616,6 +618,8 @@ script:
                       data:
                         entity_id: {ACTIVE_ENTITY}
                         media_id: !lambda 'return id(br_row_id)[index];'
+                      on_error:
+                        - logger.log: {{format: "music_assistant.play_media failed: %s", args: ["error.c_str()"], level: WARN}}
 
   - id: br_back
     then:
