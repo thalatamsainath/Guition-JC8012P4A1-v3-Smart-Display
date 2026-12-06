@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 
 #include "driver/jpeg_encode.h"
 #include "esp_cache.h"
@@ -71,9 +70,11 @@ inline void serve_jpeg(esphome::web_server_idf::AsyncWebServerRequest *request, 
   const uint32_t out_h = fb_w;
   const size_t raw_size = static_cast<size_t>(out_w) * out_h * 3U;
 
-  // Invalidate CPU cache over the DPI framebuffer so we read fresh PPA-written pixels.
+  // Synchronize with Core 1 CPU-direct flushes so M2C invalidation never discards dirty L2 cache lines.
+  const bool locked = lvgl_rotation::lock_fb(200);
   esp_cache_msync(fb, static_cast<size_t>(fb_w) * fb_h * sizeof(uint16_t),
                   ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+  if (locked) lvgl_rotation::unlock_fb();
 
   jpeg_encode_memory_alloc_cfg_t in_cfg{};
   in_cfg.buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER;
@@ -142,8 +143,10 @@ inline void serve_bmp(esphome::web_server_idf::AsyncWebServerRequest *request, u
   const uint32_t img_bytes = row_bytes * out_h;
   const uint32_t file_bytes = 54U + img_bytes;
 
+  const bool locked = lvgl_rotation::lock_fb(200);
   esp_cache_msync(fb, static_cast<size_t>(fb_w) * fb_h * sizeof(uint16_t),
                   ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+  if (locked) lvgl_rotation::unlock_fb();
 
   auto *row = static_cast<uint8_t *>(heap_caps_calloc(1, row_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (row == nullptr) {

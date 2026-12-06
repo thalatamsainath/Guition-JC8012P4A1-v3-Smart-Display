@@ -61,7 +61,8 @@ struct SlotState {
 
   bool ready{false};
   int ready_status{0};  // HTTP status (>0) or <=0 on transport/network error
-  std::string ready_body;
+  char *ready_buf{nullptr};
+  size_t ready_len{0};
 };
 
 struct RuntimeState {
@@ -227,16 +228,38 @@ inline void worker_task(void * /*arg*/) {
       continue;
     }
 
+    char *psram_buf = nullptr;
+    int final_status = status;
+    size_t final_len = 0;
+    if (body_len > 0) {
+      psram_buf = static_cast<char *>(heap_caps_malloc(body_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+      if (psram_buf != nullptr) {
+        std::memcpy(psram_buf, st.rx_buf, body_len);
+        final_len = body_len;
+      } else {
+        ESP_LOGW(TAG, "%s: PSRAM alloc failed (%u B)", name, static_cast<unsigned>(body_len));
+        final_status = -4;
+      }
+    }
+
+    char *old_buf = nullptr;
     xSemaphoreTake(st.lock, portMAX_DELAY);
     auto &slot = st.slots[picked];
     // Drop stale response if Core 1 already queued a newer request for this slot.
     if (slot.req_seq == seq) {
-      slot.ready_status = status;
-      slot.ready_body.assign(reinterpret_cast<const char *>(st.rx_buf), body_len);
+      slot.ready_status = final_status;
+      old_buf = slot.ready_buf;
+      slot.ready_buf = psram_buf;
+      slot.ready_len = final_len;
       slot.ready = true;
       st.ready_mask.fetch_or(static_cast<uint8_t>(1U << picked), std::memory_order_release);
+    } else {
+      old_buf = psram_buf;
     }
     xSemaphoreGive(st.lock);
+    if (old_buf != nullptr) {
+      heap_caps_free(old_buf);
+    }
   }
 }
 
@@ -258,12 +281,18 @@ inline void init() {
   st.rx_buf = static_cast<uint8_t *>(heap_caps_malloc(detail::MAX_HTTP_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (st.lock == nullptr || st.rx_buf == nullptr) {
     ESP_LOGE(detail::TAG, "Failed to allocate async_http resources");
+    if (st.lock != nullptr) { vSemaphoreDelete(st.lock); st.lock = nullptr; }
+    if (st.rx_buf != nullptr) { heap_caps_free(st.rx_buf); st.rx_buf = nullptr; }
     return;
   }
 
   if (!panel_task::start(detail::worker_task, "async_http", detail::WORKER_STACK_BYTES, 2, &st.worker)) {
     ESP_LOGE(detail::TAG, "Failed to start Core 0 async_http task");
     st.worker = nullptr;
+    heap_caps_free(st.rx_buf);
+    st.rx_buf = nullptr;
+    vSemaphoreDelete(st.lock);
+    st.lock = nullptr;
     return;
   }
   st.initialized = true;
@@ -284,10 +313,14 @@ inline void fetch(Slot slot_id, const std::string &url, size_t max_bytes = detai
   slot.pending_max_bytes = std::min(max_bytes, detail::MAX_HTTP_BYTES);
   slot.pending = true;
   slot.ready = false;
-  slot.ready_body.clear();
-  slot.ready_body.shrink_to_fit();
+  char *old_buf = slot.ready_buf;
+  slot.ready_buf = nullptr;
+  slot.ready_len = 0;
   st.ready_mask.fetch_and(static_cast<uint8_t>(~(1U << idx)), std::memory_order_acq_rel);
   xSemaphoreGive(st.lock);
+  if (old_buf != nullptr) {
+    heap_caps_free(old_buf);
+  }
   xTaskNotifyGive(st.worker);
 }
 
@@ -330,15 +363,29 @@ inline bool take_ready(Slot slot_id, int &out_status, std::string &out_body) {
   xSemaphoreTake(st.lock, portMAX_DELAY);
   auto &slot = st.slots[idx];
   bool ok = false;
+  char *buf = nullptr;
+  size_t len = 0;
   if (slot.ready) {
     out_status = slot.ready_status;
-    out_body = std::move(slot.ready_body);
-    slot.ready_body.clear();
+    buf = slot.ready_buf;
+    len = slot.ready_len;
+    slot.ready_buf = nullptr;
+    slot.ready_len = 0;
     slot.ready = false;
     ok = true;
   }
   st.ready_mask.fetch_and(static_cast<uint8_t>(~bit), std::memory_order_release);
   xSemaphoreGive(st.lock);
+  if (ok) {
+    if (buf != nullptr && len > 0) {
+      out_body.assign(buf, len);
+    } else {
+      out_body.clear();
+    }
+  }
+  if (buf != nullptr) {
+    heap_caps_free(buf);
+  }
   return ok;
 }
 

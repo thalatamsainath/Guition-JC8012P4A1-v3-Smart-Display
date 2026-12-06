@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "esphome/core/application.h"
@@ -42,23 +43,26 @@
 
 namespace net_panel {
 
+using esphome::millis;
+using esphome::str_sprintf;
+
 // Material Icons code points (must be in font_material_icons' glyph list).
-#define NET_ICON_WIFI_4 ""
-#define NET_ICON_WIFI_3 ""
-#define NET_ICON_WIFI_2 ""
-#define NET_ICON_WIFI_1 ""
-#define NET_ICON_LOCK ""
-#define NET_ICON_SIG_3 ""
-#define NET_ICON_SIG_2 ""
-#define NET_ICON_SIG_1 ""
-#define NET_ICON_DEVICE ""
-#define NET_ICON_PHONE ""
-#define NET_ICON_WATCH ""
-#define NET_ICON_SPEAKER ""
-#define NET_ICON_HEADPHONES ""
-#define NET_ICON_SENSOR ""
-#define NET_ICON_THERMO ""
-#define NET_ICON_SEARCH ""
+#define NET_ICON_WIFI_4 "\uE1D8"
+#define NET_ICON_WIFI_3 "\uEBE1"
+#define NET_ICON_WIFI_2 "\uEBD6"
+#define NET_ICON_WIFI_1 "\uEBE4"
+#define NET_ICON_LOCK "\uE897"
+#define NET_ICON_SIG_3 "\uE202"
+#define NET_ICON_SIG_2 "\uEBE3"
+#define NET_ICON_SIG_1 "\uEBDF"
+#define NET_ICON_DEVICE "\uE337"
+#define NET_ICON_PHONE "\uE32C"
+#define NET_ICON_WATCH "\uE334"
+#define NET_ICON_SPEAKER "\uE32D"
+#define NET_ICON_HEADPHONES "\uF01F"
+#define NET_ICON_SENSOR "\uE51E"
+#define NET_ICON_THERMO "\uF076"
+#define NET_ICON_SEARCH "\uEB31"
 
 
 struct Fonts {
@@ -131,6 +135,11 @@ struct State {
   lv_obj_t *bt_list{nullptr};
   std::vector<Row> bt_rows;
 
+  bool bt_last_enabled{false};
+  bool bt_last_active{false};
+  bool bt_last_scanning{false};
+  uint32_t bt_last_draw{0};
+
   // Details
   lv_obj_t *info_vals[12]{};
   bool was_connected{false};
@@ -170,11 +179,7 @@ inline const char *sig_bars(int rssi) { return rssi >= -65 ? NET_ICON_SIG_3 : rs
 using panel_label::set_text;
 
 inline lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color) {
-  lv_obj_t *l = lv_label_create(parent);
-  lv_obj_set_style_text_font(l, font, 0);
-  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-  lv_label_set_text(l, "");
-  return l;
+  return panel_label::label(parent, "", font, color);
 }
 
 inline void row_clicked(lv_event_t *e) {
@@ -423,6 +428,7 @@ inline void init(lv_obj_t *wifi_list, lv_obj_t *bt_list, lv_obj_t *info_left, lv
   s.ui_ready = true;
 }
 
+#ifndef USE_ESP32
 // Sample data for the host preview (no radio there).
 inline void demo() {
   auto &s = detail::state();
@@ -440,6 +446,7 @@ inline void demo() {
             {6, "71:0B:D5:6E:44:A8", "", "", NET_ICON_DEVICE, -91, true, now}};
   s.devs_dirty = true;
 }
+#endif
 
 // ---------------------------------------------------------------- Wi-Fi
 
@@ -489,23 +496,25 @@ inline bool scan_stale(uint32_t max_age_ms) {
   return s.scan != ScanState::SCANNING && (s.nets.empty() || millis() - s.scan_done_ms > max_age_ms);
 }
 
-inline const Net *net(int idx) {
-  const auto &s = detail::state();
+namespace detail {
+inline const Net *net_at(int idx) {
+  const auto &s = state();
   return (idx >= 0 && static_cast<size_t>(idx) < s.nets.size()) ? &s.nets[idx] : nullptr;
 }
+}  // namespace detail
 
 inline std::string net_ssid(int idx) {
-  const Net *n = net(idx);
+  const Net *n = detail::net_at(idx);
   return n ? n->ssid : std::string();
 }
 
 inline bool net_secure(int idx) {
-  const Net *n = net(idx);
+  const Net *n = detail::net_at(idx);
   return n == nullptr || n->secure;
 }
 
 inline std::string net_summary(int idx) {
-  const Net *n = net(idx);
+  const Net *n = detail::net_at(idx);
   if (n == nullptr) return "";
   return std::string(n->secure ? "Secured" : "Open") + " · " + detail::dbm(n->rssi) + " · Channel " +
          std::to_string(n->channel);
@@ -574,6 +583,7 @@ template<typename D> void ble_seen(const D &d) {
   // Best-effort device type and maker from the advertisement.
   const char *icon = nullptr;
   for (const auto &md : d.get_manufacturer_datas()) {
+    if (md.uuid.type() != std::decay_t<decltype(md.uuid)>::Type::UUID16) continue;
     switch (md.uuid.uuid16()) {
       case 0x004C: dev->vendor = "Apple"; break;
       case 0x0006: dev->vendor = "Microsoft"; break;
@@ -585,10 +595,12 @@ template<typename D> void ble_seen(const D &d) {
     }
   }
   for (const auto &u : d.get_service_uuids()) {
+    if (u.type() != std::decay_t<decltype(u)>::Type::UUID16) continue;
     const uint16_t v = u.uuid16();
     if (v == 0x181A || v == 0xFCD2 || v == 0xFE95) icon = NET_ICON_THERMO;  // environment / BTHome / Xiaomi
   }
   for (const auto &sd : d.get_service_datas()) {
+    if (sd.uuid.type() != std::decay_t<decltype(sd.uuid)>::Type::UUID16) continue;
     const uint16_t v = sd.uuid.uuid16();
     if (v == 0x181A || v == 0xFCD2 || v == 0xFE95) icon = NET_ICON_THERMO;  // BTHome / Xiaomi advertise via service data
   }
@@ -658,7 +670,7 @@ inline void refresh_wifi(lv_obj_t *scan_icon, lv_obj_t *scan_label, lv_obj_t *co
       s.driver_done_at_ms = 0;
     }
   }
-  detail::set_text(scan_icon, s.scan == ScanState::SCANNING ? "" : "");  // hourglass / refresh
+  detail::set_text(scan_icon, s.scan == ScanState::SCANNING ? "\uE88B" : "\uE5D5");  // hourglass / refresh
   detail::set_text(scan_label, s.scan == ScanState::SCANNING ? "Scanning\xE2\x80\xA6" : "Scan");
 
   // Current connection, or the attempt in progress.
@@ -681,7 +693,7 @@ inline void refresh_wifi(lv_obj_t *scan_icon, lv_obj_t *scan_label, lv_obj_t *co
     detail::set_text(cur_sub, sub);
     detail::set_text(cur_chip_l, "Connected");
   } else {
-    detail::set_text(cur_icon, "");  // wifi_off
+    detail::set_text(cur_icon, "\uE648");  // wifi_off
     detail::set_text(cur_name, "Not connected");
     detail::set_text(cur_sub, "Reconnecting\xE2\x80\xA6 the \xE2\x80\x9CGuition-Hub-Setup\xE2\x80\x9D hotspot starts after 1 minute");
     detail::set_text(cur_chip_l, "Offline");
@@ -701,11 +713,11 @@ inline void refresh_wifi(lv_obj_t *scan_icon, lv_obj_t *scan_label, lv_obj_t *co
     detail::ensure_rows(s.wifi_rows, s.wifi_list, 1, true);
     auto &r = s.wifi_rows[0];
     if (s.scan == ScanState::SCANNING)
-      detail::set_placeholder(r, "", "Looking for networks\xE2\x80\xA6", "This takes a few seconds");
+      detail::set_placeholder(r, "\uE88B", "Looking for networks\xE2\x80\xA6", "This takes a few seconds");
     else if (s.scan == ScanState::FAILED)
-      detail::set_placeholder(r, "", "Couldn\xE2\x80\x99t scan right now", "Try again in a moment");
+      detail::set_placeholder(r, "\uE648", "Couldn\xE2\x80\x99t scan right now", "Try again in a moment");
     else
-      detail::set_placeholder(r, "", "No other networks found", "Tap Scan to look again");
+      detail::set_placeholder(r, "\uE5D5", "No other networks found", "Tap Scan to look again");
     return;
   }
 
@@ -732,28 +744,28 @@ inline void refresh_bt(lv_obj_t *count_label, bool enabled, bool active, bool sc
   if (scanning) {
     detail::prune_stale_devs(s, now);
   }
-  static bool last_enabled = false, last_active = false, last_scanning = false;
-  if (enabled != last_enabled || active != last_active || scanning != last_scanning) s.devs_dirty = true;
-  last_enabled = enabled;
-  last_active = active;
-  last_scanning = scanning;
-  static uint32_t last_draw = 0;
-  if (!s.devs_dirty || now - last_draw < 1000) return;  // at most one redraw a second
+  const bool state_changed =
+      enabled != s.bt_last_enabled || active != s.bt_last_active || scanning != s.bt_last_scanning;
+  if (state_changed) s.devs_dirty = true;
+  s.bt_last_enabled = enabled;
+  s.bt_last_active = active;
+  s.bt_last_scanning = scanning;
+  if (!s.devs_dirty || (!state_changed && s.bt_last_draw != 0 && now - s.bt_last_draw < 1000)) return;
   s.devs_dirty = false;
-  last_draw = now;
+  s.bt_last_draw = now;
 
   if (!enabled || !active || s.devs.empty()) {
     detail::set_text(count_label, "Nearby devices");
     detail::ensure_rows(s.bt_rows, s.bt_list, 1, false);
     auto &r = s.bt_rows[0];
     if (!enabled)
-      detail::set_placeholder(r, "", "Bluetooth is off", "Turn it on to see nearby Bluetooth LE devices");
+      detail::set_placeholder(r, "\uE1A9", "Bluetooth is off", "Turn it on to see nearby Bluetooth LE devices");
     else if (!active)
-      detail::set_placeholder(r, "", "Starting Bluetooth\xE2\x80\xA6", "The radio on the ESP32-C6 is coming up");
+      detail::set_placeholder(r, "\uE88B", "Starting Bluetooth\xE2\x80\xA6", "The radio on the ESP32-C6 is coming up");
     else if (scanning)
-      detail::set_placeholder(r, "", "Looking for devices\xE2\x80\xA6", "Devices appear as they advertise");
+      detail::set_placeholder(r, "\uE1AA", "Looking for devices\xE2\x80\xA6", "Devices appear as they advertise");
     else
-      detail::set_placeholder(r, "", "No devices yet", "Tap Scan to look for nearby devices");
+      detail::set_placeholder(r, "\uE5D5", "No devices yet", "Tap Scan to look for nearby devices");
     return;
   }
 

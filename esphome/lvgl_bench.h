@@ -227,9 +227,7 @@ inline void refr_event_cb(lv_event_t *e) {
   }
 }
 
-// Full redraw time of one tile (shown without animation), averaged over `frames`.
-inline float tile_redraw_ms(lv_display_t *disp, lv_obj_t *tileview, lv_obj_t *tile, int frames) {
-  lv_tileview_set_tile(tileview, tile, LV_ANIM_OFF);
+inline float screen_redraw_ms(lv_display_t *disp, int frames = 5) {
   lv_refr_now(disp);
   uint64_t total = 0;
   for (int i = 0; i < frames; i++) {
@@ -239,6 +237,12 @@ inline float tile_redraw_ms(lv_display_t *disp, lv_obj_t *tileview, lv_obj_t *ti
     total += esphome::micros() - t;
   }
   return total / (frames * 1000.0f);
+}
+
+// Full redraw time of one tile (shown without animation), averaged over `frames`.
+inline float tile_redraw_ms(lv_display_t *disp, lv_obj_t *tileview, lv_obj_t *tile, int frames) {
+  lv_tileview_set_tile(tileview, tile, LV_ANIM_OFF);
+  return screen_redraw_ms(disp, frames);
 }
 
 }  // namespace detail
@@ -322,18 +326,6 @@ inline void for_each_obj(lv_obj_t *obj, void (*fn)(lv_obj_t *)) {
   for (uint32_t i = 0; i < n; i++) {
     for_each_obj(lv_obj_get_child(obj, i), fn);
   }
-}
-
-inline float screen_redraw_ms(lv_display_t *disp) {
-  lv_refr_now(disp);
-  uint64_t total = 0;
-  for (int i = 0; i < 5; i++) {
-    lv_obj_invalidate(lv_screen_active());
-    const uint32_t t = esphome::micros();
-    lv_refr_now(disp);
-    total += esphome::micros() - t;
-  }
-  return total / 5000.0f;
 }
 
 }  // namespace detail

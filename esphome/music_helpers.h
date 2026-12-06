@@ -4,12 +4,16 @@
 // Small helpers for the Music page: track progress and the library browser's URL building.
 #pragma once
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 
 namespace music_helpers {
+
+namespace detail {
 
 // Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
 inline int64_t days_from_civil(int64_t y, unsigned m, unsigned d) {
@@ -21,13 +25,18 @@ inline int64_t days_from_civil(int64_t y, unsigned m, unsigned d) {
   return era * 146097 + static_cast<int64_t>(doe) - 719468;
 }
 
+}  // namespace detail
+
 // Parse Home Assistant's ISO 8601 timestamp ("2026-11-26T19:57:05.123456+00:00") to a UTC epoch.
 // Returns 0 if it can't be parsed.
 inline int64_t parse_iso_utc(const std::string &s) {
   int y, mo, d, h, mi, se;
   if (std::sscanf(s.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d", &y, &mo, &d, &h, &mi, &se) != 6)
     return 0;
-  int64_t t = days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60 + se;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || se < 0 || se > 60)
+    return 0;
+  int64_t t = detail::days_from_civil(y, static_cast<unsigned>(mo), static_cast<unsigned>(d)) * 86400 +
+              h * 3600 + mi * 60 + se;
   // Timezone offset after the seconds (and optional fraction): +HH:MM, -HH:MM or Z.
   size_t pos = s.find_first_of("+-Z", 19);
   if (pos != std::string::npos && s[pos] != 'Z') {
@@ -42,9 +51,9 @@ inline int64_t parse_iso_utc(const std::string &s) {
 
 // 83 -> "1:23", 3725 -> "1:02:05"
 inline std::string mmss(float seconds) {
-  if (!(seconds >= 0))
+  if (!std::isfinite(seconds) || seconds < 0.0f)
     return "--:--";
-  auto total = static_cast<unsigned>(seconds);
+  const unsigned total = static_cast<unsigned>(std::min(seconds, 359999.0f));
   char buf[16];
   if (total >= 3600)
     std::snprintf(buf, sizeof buf, "%u:%02u:%02u", total / 3600, (total / 60) % 60, total % 60);
@@ -57,8 +66,9 @@ inline std::string mmss(float seconds) {
 inline std::string url_encode(const std::string &in) {
   static const char *hex = "0123456789ABCDEF";
   std::string out;
+  out.reserve(in.size());
   for (unsigned char c : in) {
-    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
       out += static_cast<char>(c);
     } else {
       out += '%';

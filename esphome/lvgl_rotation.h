@@ -30,12 +30,10 @@
 
 #include "driver/ppa.h"
 #include "esp_cache.h"
-#include "esp_heap_caps.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_memory_utils.h"  // esp_ptr_internal(), used by the "Draw Buffer" diagnostic sensor
 #include "esphome/components/lvgl/lvgl_esphome.h"
 #include "esphome/components/mipi_dsi/mipi_dsi.h"
-#include "lvgl_private.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -72,6 +70,7 @@ struct RuntimeState {
   LvglComponent *lv{nullptr};
   ppa_client_handle_t ppa{nullptr};
   SemaphoreHandle_t ppa_done_sem{nullptr};
+  SemaphoreHandle_t fb_lock{nullptr};
   uint16_t *dpi_fb{nullptr};
   uint16_t *render_fb{nullptr};  // defaults to dpi_fb; redirected to an offscreen PSRAM snapshot during page slides
   uint32_t dpi_w{0};
@@ -258,17 +257,22 @@ inline void flush_cb(lv_display_t *disp_drv, const lv_area_t *area, uint8_t *col
     if (!big_endian && rotate90_ppa_zero_copy(st, src, width, height, x1, y1)) {
       st.ppa_bands++;
     } else if (!big_endian && fits_framebuffer(st, width, height, x1, y1)) {
+      const bool locked = st.render_fb == st.dpi_fb && st.fb_lock != nullptr &&
+                          xSemaphoreTake(st.fb_lock, portMAX_DELAY) == pdTRUE;
       rotate90_cpu_direct(st, src, width, height, x1, y1);
+      if (locked) xSemaphoreGive(st.fb_lock);
       st.cpu_bands++;
     } else {
       // Path 3: ESPHome's own route (rotate buffer + the display driver's copy).
       const int32_t rounding = static_cast<int32_t>(lv->draw_rounding > 0 ? lv->draw_rounding : 1);
       const int32_t height_rounded = (height + rounding - 1) / rounding * rounding;
       auto *dst = reinterpret_cast<uint16_t *>(lv->*member(RotateBufTag{}));
-      rotate90_tiled(src, dst, width, height, height_rounded);
-      for (auto *display : lv->*member(DisplaysTag{})) {
-        display->draw_pixels_at(x1, y1, height_rounded, width, reinterpret_cast<const uint8_t *>(dst),
-                                esphome::lvgl::LV_BITNESS, big_endian);
+      if (dst != nullptr) {
+        rotate90_tiled(src, dst, width, height, height_rounded);
+        for (auto *display : lv->*member(DisplaysTag{})) {
+          display->draw_pixels_at(x1, y1, height_rounded, width, reinterpret_cast<const uint8_t *>(dst),
+                                  esphome::lvgl::LV_BITNESS, big_endian);
+        }
       }
       st.legacy_bands++;
     }
@@ -284,6 +288,9 @@ inline void install(LvglComponent *lv) {
   auto &st = detail::state();
   st.lv = lv;
   st.dpi_fb = nullptr;
+  if (st.fb_lock == nullptr) {
+    st.fb_lock = xSemaphoreCreateMutex();
+  }
 
   const auto &displays = lv->*member(DisplaysTag{});
   if (displays.size() == 1 && displays[0] != nullptr) {
@@ -362,6 +369,18 @@ inline bool framebuffer(uint16_t *&fb, uint32_t &w, uint32_t &h) {
   w = st.dpi_w;
   h = st.dpi_h;
   return true;
+}
+
+inline bool lock_fb(uint32_t timeout_ms = 200) {
+  auto *mtx = detail::state().fb_lock;
+  if (mtx == nullptr) return true;
+  return xSemaphoreTake(mtx, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+}
+
+inline void unlock_fb() {
+  if (auto *mtx = detail::state().fb_lock) {
+    xSemaphoreGive(mtx);
+  }
 }
 
 // "PPA Rotation" switch. Turning it on also re-arms the PPA after a timeout.

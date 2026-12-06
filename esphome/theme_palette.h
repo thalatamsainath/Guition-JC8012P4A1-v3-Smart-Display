@@ -93,7 +93,6 @@ constexpr std::array<uint32_t, TOKEN_COUNT> DARK_BASE = {
 
 struct State {
   std::array<uint32_t, TOKEN_COUNT> keys{};     // light values as compiled into the widgets
-  std::array<uint32_t, TOKEN_COUNT> targets{};  // what each key draws as right now
   std::array<lv_color_t, TOKEN_COUNT> colors{};
   lv_color_filter_dsc_t dsc{};
   bool installed{false};
@@ -143,14 +142,14 @@ inline void invalidate_all() {
 // Recompute targets from the light keys plus the current dark/accent choice.
 inline void rebuild() {
   State &s = state();
-  s.targets = s.dark ? DARK_BASE : s.keys;
+  std::array<uint32_t, TOKEN_COUNT> targets = s.dark ? DARK_BASE : s.keys;
   const AccentSet &a = s.dark ? DARK_ACCENTS[s.accent] : LIGHT_ACCENTS[s.accent];
-  s.targets[PEACH] = a.fill;
-  s.targets[PEACH_PRESSED] = a.pressed;
-  s.targets[PEACH_SOFT] = a.soft;
-  s.targets[ACCENT_INK] = a.ink;
-  for (uint8_t i = 0; i < TOKEN_COUNT; i++) s.colors[i] = lv_color_hex(s.targets[i]);
-  s.remap = s.targets != s.keys;
+  targets[PEACH] = a.fill;
+  targets[PEACH_PRESSED] = a.pressed;
+  targets[PEACH_SOFT] = a.soft;
+  targets[ACCENT_INK] = a.ink;
+  for (uint8_t i = 0; i < TOKEN_COUNT; i++) s.colors[i] = lv_color_hex(targets[i]);
+  s.remap = targets != s.keys;
 }
 
 }  // namespace detail

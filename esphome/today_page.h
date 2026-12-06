@@ -197,7 +197,7 @@ inline void build_hourly(const std::vector<Hour> &h) {
     lv_obj_set_size(row, col, 26);
     lv_obj_set_pos(row, x, 64);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    label(row, "", s.f.drop, rc);
+    label(row, "\uE798", s.f.drop, rc);
     if (h[i].rain_mm < 0.05f) snprintf(buf, sizeof(buf), "0 mm");
     else snprintf(buf, sizeof(buf), "%.1f mm", h[i].rain_mm);
     label(row, buf, s.f.caption, rc);
@@ -346,7 +346,7 @@ inline void todo_row(lv_obj_t *parent, size_t idx, int height, const lv_font_t *
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_add_event_cb(row, on_todo_click, LV_EVENT_CLICKED, reinterpret_cast<void *>(static_cast<uintptr_t>(idx)));
   }
-  label(row, t.done ? "" : "", s.f.icon, t.done ? key(theme_palette::MUTED) : key(theme_palette::ACCENT_INK));
+  label(row, t.done ? "\uE834" : "\uE835", s.f.icon, t.done ? key(theme_palette::MUTED) : key(theme_palette::ACCENT_INK));
   lv_obj_t *txt = line_label(row, t.title, font, t.done ? key(theme_palette::MUTED) : key(theme_palette::INK));
   lv_obj_set_flex_grow(txt, 1);
   if (t.done) lv_obj_set_style_text_decor(txt, LV_TEXT_DECOR_STRIKETHROUGH, 0);
@@ -428,18 +428,18 @@ inline void render_notes() {
   const size_t n = std::min<size_t>(s.notes.size(), 2);
   for (size_t i = 0; i < n; i++) {
     const Note &nt = s.notes[i];
-    lv_obj_t *card = note_card(nt.warn ? "" : "", nt.warn ? key(theme_palette::PEACH_SOFT) : key(theme_palette::INSET),
+    lv_obj_t *card = note_card(nt.warn ? "\uE002" : "\uE7F4", nt.warn ? key(theme_palette::PEACH_SOFT) : key(theme_palette::INSET),
                                nt.warn ? key(theme_palette::ERROR) : key(theme_palette::ACCENT_INK), nt.title, nt.sub);
     lv_obj_t *close = fill(box(card), key(theme_palette::INSET), 26);
     lv_obj_set_size(close, 52, 52);
     lv_obj_add_flag(close, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(close, 10);
     lv_obj_set_style_bg_color(close, lv_color_hex(key(theme_palette::PRESSED)), LV_STATE_PRESSED);
-    lv_obj_center(label(close, "", s.f.icon, key(theme_palette::MUTED)));
+    lv_obj_center(label(close, "\uE5CD", s.f.icon, key(theme_palette::MUTED)));
     lv_obj_add_event_cb(close, on_dismiss_click, LV_EVENT_CLICKED, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
   }
   if (n == 0)
-    note_card("", key(theme_palette::INSET), key(theme_palette::MUTED), "You're all caught up",
+    note_card("\uE5CA", key(theme_palette::INSET), key(theme_palette::MUTED), "You're all caught up",
               "Home Assistant notifications will appear here");
 }
 
@@ -506,7 +506,7 @@ inline bool apply(const std::string &body) {
       lv_obj_set_flag(s.ui.gl_row[i], LV_OBJ_FLAG_HIDDEN, g.isNull());
       if (g.isNull()) continue;
       const std::string kind = g["i"] | "";
-      lv_label_set_text(s.ui.gl_icon[i], kind == "bins" ? "" : (kind == "train" ? "" : ""));
+      lv_label_set_text(s.ui.gl_icon[i], kind == "bins" ? "\uE872" : (kind == "train" ? "\uE570" : "\uE430"));
       lv_label_set_text(s.ui.gl_title[i], g["t"] | "");
       lv_label_set_text(s.ui.gl_sub[i], g["s"] | "");
     }
@@ -547,6 +547,7 @@ inline bool apply(const std::string &body) {
   return applied;
 }
 
+#ifndef USE_ESP32
 // Preview sample (the same JSON shape the companion sends).
 inline const char *demo_json() {
   return R"({"wx":{"i":"cloudy","t":8,"c":"Cloudy","sub":"H 10°  L 3°   ·   Wind 23 km/h",
@@ -572,5 +573,6 @@ inline const char *demo_json() {
 "nt":[{"id":"a","t":"Washing machine finished","m":"Utility room","a":"12 min ago","w":false},
 {"id":"b","t":"pve1 backup failed","m":"Proxmox","a":"yesterday 02:10","w":true}]})";
 }
+#endif
 
 }  // namespace today_page

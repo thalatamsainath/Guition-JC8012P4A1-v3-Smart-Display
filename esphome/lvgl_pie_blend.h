@@ -12,7 +12,6 @@
 #pragma once
 
 #include <cstdint>
-#include <cstring>
 
 #include "esp_attr.h"
 #include "esphome/core/log.h"
@@ -28,14 +27,14 @@ namespace detail {
 
 static const char *const TAG = "lvgl_pie_blend";
 
-inline bool &enabled_flag() {
+inline bool &IRAM_ATTR enabled_flag() {
   static bool en = true;
   return en;
 }
 
 // Fast 128-bit PIE solid RGB565 span fill. Assumes q0 already holds 8x color16.
 // Note: esp.vst.128.ip requires a compressed base register (x8..x15), so pin the pointer to a0 (x10).
-static inline void IRAM_ATTR fill_span_pie_q0(uint16_t *dst, int32_t count, uint16_t color16, uint32_t c32) {
+inline void IRAM_ATTR fill_span_pie_q0(uint16_t *dst, int32_t count, uint16_t color16, uint32_t c32) {
   // Align to 16 bytes (8 RGB565 pixels) for esp.vst.128.ip
   while (count > 0 && (reinterpret_cast<uintptr_t>(dst) & 15U) != 0) {
     *dst++ = color16;
@@ -74,7 +73,7 @@ static inline void IRAM_ATTR fill_span_pie_q0(uint16_t *dst, int32_t count, uint
   }
 }
 
-static void IRAM_ATTR blend_color_pie(lv_draw_sw_blend_fill_dsc_t *dsc) {
+inline void IRAM_ATTR blend_color_pie(lv_draw_sw_blend_fill_dsc_t *dsc) {
   const int32_t w = dsc->dest_w;
   const int32_t h = dsc->dest_h;
   if (w <= 0 || h <= 0) {
@@ -110,7 +109,7 @@ static void IRAM_ATTR blend_color_pie(lv_draw_sw_blend_fill_dsc_t *dsc) {
   }
 }
 
-inline void blend_fill(lv_draw_sw_blend_fill_dsc_t *dsc) {
+inline void IRAM_ATTR blend_fill(lv_draw_sw_blend_fill_dsc_t *dsc) {
   if (enabled_flag()) blend_color_pie(dsc);
   else lv_draw_sw_blend_color_to_rgb565(dsc);
 }
@@ -199,7 +198,7 @@ __attribute__((always_inline)) inline void blend_rgb565(lv_draw_task_t *t, const
   }
 }
 
-static void IRAM_ATTR rgb565_blend_handler(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t *dsc) {
+inline void IRAM_ATTR rgb565_blend_handler(lv_draw_task_t *t, const lv_draw_sw_blend_dsc_t *dsc) {
   blend_rgb565(t, dsc, blend_fill, lv_draw_sw_blend_image_to_rgb565);
 }
 

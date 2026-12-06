@@ -22,7 +22,6 @@
 #include <atomic>
 #include <cctype>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <new>
 #include <string>
@@ -31,13 +30,12 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_timer.h"
-#include "esphome/components/lvgl/lvgl_esphome.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lvgl.h"
 #include "panel_task.h"
 
 namespace async_image {
@@ -45,7 +43,7 @@ namespace async_image {
 enum class Slot : uint8_t {
   RADAR = 0,   // 544x460
   CAMERA = 1,  // 480x640
-  ART = 2,     // 280x280
+  ART = 2,     // 288x288 (16-px aligned for HW JPEG)
   COUNT = 3,
 };
 
@@ -192,6 +190,12 @@ inline int download_url(const std::string &url, uint8_t *buf, size_t cap) {
           total = -1;
         }
       }
+      if (total >= 0 && (content_len > 0 || esp_http_client_is_chunked_response(client)) &&
+          !esp_http_client_is_complete_data_received(client)) {
+        ESP_LOGW(TAG, "Incomplete response (%d/%lld B) for %s", total, static_cast<long long>(content_len),
+                 url.c_str());
+        total = -1;
+      }
     } else {
       ESP_LOGW(TAG, "HTTP %d (len=%lld) for %s", status, static_cast<long long>(content_len), url.c_str());
     }
@@ -279,6 +283,8 @@ inline void publish_locked(SlotState &sl, bool ok, uint8_t idx, uint16_t w, uint
     sl.ready = true;
     sl.failed = false;
   } else {
+    sl.ready = false;
+    sl.ready_changed = false;
     sl.failed = true;
   }
   st.ready_mask.fetch_or(bit, std::memory_order_release);
@@ -744,6 +750,10 @@ inline void init() {
   void *dec_mem = heap_caps_malloc(sizeof(JPEGDEC), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (st.lock == nullptr || st.hw_lock == nullptr || st.http_buf == nullptr || dec_mem == nullptr) {
     ESP_LOGE(detail::TAG, "Failed to allocate Core 0 image worker resources");
+    if (st.lock != nullptr) { vSemaphoreDelete(st.lock); st.lock = nullptr; }
+    if (st.hw_lock != nullptr) { vSemaphoreDelete(st.hw_lock); st.hw_lock = nullptr; }
+    if (st.http_buf != nullptr) { heap_caps_free(st.http_buf); st.http_buf = nullptr; }
+    if (dec_mem != nullptr) heap_caps_free(dec_mem);
     return;
   }
   st.decoder = new (dec_mem) JPEGDEC();
@@ -774,8 +784,8 @@ inline void init() {
   st.slots[static_cast<size_t>(Slot::CAMERA)].max_h = 640;
 
   st.slots[static_cast<size_t>(Slot::ART)].name = "art";
-  st.slots[static_cast<size_t>(Slot::ART)].max_w = 280;
-  st.slots[static_cast<size_t>(Slot::ART)].max_h = 280;
+  st.slots[static_cast<size_t>(Slot::ART)].max_w = 288;
+  st.slots[static_cast<size_t>(Slot::ART)].max_h = 288;
 
   // Pre-allocate all six PSRAM double buffers up front (~2.6 MB of 32 MB) before starting either Core 0 task,
   // avoiding any worker/stream allocation race or runtime fragmentation.
@@ -786,6 +796,23 @@ inline void init() {
   // Pin to Core 0 (LVGL & ESPHome loopTask run on Core 1), stack in PSRAM to preserve internal SRAM.
   if (!panel_task::start(detail::worker_task, "async_img", detail::WORKER_STACK_BYTES, 2, &st.worker)) {
     ESP_LOGE(detail::TAG, "Failed to start async_img task on Core 0");
+    st.worker = nullptr;
+    for (auto &slot : st.slots) {
+      for (int i = 0; i < 2; i++) {
+        if (slot.buf[i] != nullptr) { heap_caps_free(slot.buf[i]); slot.buf[i] = nullptr; }
+      }
+    }
+    if (st.hw_dec != nullptr) { jpeg_del_decoder_engine(st.hw_dec); st.hw_dec = nullptr; }
+    if (st.hw_in_buf != nullptr) { heap_caps_free(st.hw_in_buf); st.hw_in_buf = nullptr; }
+    st.decoder->~JPEGDEC();
+    heap_caps_free(st.decoder);
+    st.decoder = nullptr;
+    heap_caps_free(st.http_buf);
+    st.http_buf = nullptr;
+    vSemaphoreDelete(st.hw_lock);
+    st.hw_lock = nullptr;
+    vSemaphoreDelete(st.lock);
+    st.lock = nullptr;
     return;
   }
   auto &ss = detail::stream_state();

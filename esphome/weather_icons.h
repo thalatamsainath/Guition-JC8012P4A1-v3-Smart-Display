@@ -18,6 +18,8 @@ struct Condition {
   Tone tone{Tone::NEUTRAL};
 };
 
+namespace detail {
+
 constexpr Condition CONDITIONS[] = {
     {"sunny", "\uE81A", "Sunny", Tone::SUNNY},
     {"clear-night", "\uF159", "Clear"},
@@ -39,11 +41,13 @@ constexpr Condition CONDITIONS[] = {
 };
 constexpr Condition FALLBACK{"", "\uF15C", "--"};
 
+}  // namespace detail
+
 inline const Condition &lookup(std::string_view key) {
-  for (const auto &condition : CONDITIONS) {
+  for (const auto &condition : detail::CONDITIONS) {
     if (condition.key == key) return condition;
   }
-  return FALLBACK;
+  return detail::FALLBACK;
 }
 
 inline const char *glyph(std::string_view key, bool night = false) {

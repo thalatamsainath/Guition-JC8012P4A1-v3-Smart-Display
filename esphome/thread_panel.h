@@ -16,6 +16,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +34,7 @@
 #ifdef USE_OPENTHREAD
 #include "esphome/components/openthread/openthread.h"
 #include <openthread/error.h>
+#include <openthread/ip6.h>
 #include <openthread/link.h>
 #include <openthread/netdata.h>
 #include <openthread/platform/radio.h>
@@ -45,14 +47,17 @@
 
 namespace thread_panel {
 
+using esphome::millis;
+using esphome::str_sprintf;
+
 // Material Icons code points (in font_material_icons' glyph list).
-#define THR_ICON_STAR ""
-#define THR_ICON_ROUTER ""   // cell_tower
-#define THR_ICON_CHILD ""    // sensors
-#define THR_ICON_SIG_3 ""
-#define THR_ICON_SIG_2 ""
-#define THR_ICON_SIG_1 ""
-#define THR_ICON_INFO ""
+#define THR_ICON_STAR "\uE838"
+#define THR_ICON_ROUTER "\uEBBA"   // cell_tower
+#define THR_ICON_CHILD "\uE51E"    // sensors
+#define THR_ICON_SIG_3 "\uE202"
+#define THR_ICON_SIG_2 "\uEBE3"
+#define THR_ICON_SIG_1 "\uEBDF"
+#define THR_ICON_INFO "\uE88E"
 
 // Select indices of "Thread Mode".
 enum Mode : int { MODE_ROUTER = 0, MODE_BORDER = 1, MODE_OFF = 2 };
@@ -92,7 +97,6 @@ struct Info {
   int border_routers{0};
   bool other_border_router{false};
   uint32_t tx_retry{0}, tx_cca{0}, partition_changes{0};
-  std::string rcp_version;
   bool border_routing_active{false};
   std::vector<Neighbor> nbrs;
   uint32_t snap_ms{0};
@@ -103,6 +107,7 @@ namespace detail {
 static const char *const TAG = "thread_panel";
 constexpr int KV_LEFT = 11;   // Network (7) + This panel (4)
 constexpr int KV_RIGHT = 5;
+constexpr int8_t RSSI_INVALID = 127;
 
 struct Row {
   lv_obj_t *obj{nullptr}, *icon{nullptr}, *title{nullptr}, *sub{nullptr}, *val{nullptr}, *bars{nullptr};
@@ -114,8 +119,11 @@ struct State {
   Info info;
   int mode{MODE_ROUTER};
   bool mode_known{false};
-  bool we_disabled{false};  // we turned Thread off for mode Off (only then do we turn it back on)
-  bool left{false};         // left the network; stays out until restart
+  bool we_disabled{false};         // we turned Thread off for mode Off (only then do we turn it back on)
+  bool reconciled_stack{false};    // true once Thread enable state matched mode after stack_up
+  int reconciled_mode{-1};
+  bool reconciled_left{false};
+  bool left{false};                // left the network; stays out until restart
   int last_role{-1};
   uint32_t role_since_ms{0};
   std::function<void(int)> set_select;
@@ -130,15 +138,32 @@ inline State &state() {
   return s;
 }
 
+using panel_label::set_bg_color;
 using panel_label::set_text;
+using panel_label::set_text_color;
 
 inline lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color) {
-  lv_obj_t *l = lv_label_create(parent);
-  lv_obj_set_style_text_font(l, font, 0);
-  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-  lv_label_set_text(l, "");
-  return l;
+  return panel_label::label(parent, "", font, color);
 }
+
+inline uint32_t role_age_ms() { return millis() - state().role_since_ms; }
+
+inline const char *role_name(int role) {
+  switch (role) {
+    case 1: return "Detached";
+    case 2: return "Child";
+    case 3: return "Router";
+    case 4: return "Leader";
+    default: return "Off";
+  }
+}
+
+inline int count_routers(const Info &in) {
+  return static_cast<int>(std::count_if(in.nbrs.begin(), in.nbrs.end(), [](const Neighbor &n) { return !n.child; }));
+}
+inline int count_children(const Info &in) { return static_cast<int>(in.nbrs.size()) - count_routers(in); }
+
+inline bool valid_rssi(int8_t rssi) { return rssi != RSSI_INVALID && rssi != 0; }
 
 inline std::string hex_bytes(const uint8_t *b, size_t n) {
   std::string out;
@@ -156,10 +181,14 @@ inline std::string short_hex(const std::string &h) {
 }
 
 inline std::string dbm(int rssi) {
+  if (!valid_rssi(static_cast<int8_t>(rssi))) return "--";
   return rssi < 0 ? str_sprintf("\xE2\x88\x92%d dBm", -rssi) : str_sprintf("%d dBm", rssi);
 }
 
-inline const char *sig_bars(int rssi) { return rssi >= -65 ? THR_ICON_SIG_3 : rssi >= -80 ? THR_ICON_SIG_2 : THR_ICON_SIG_1; }
+inline const char *sig_bars(int rssi) {
+  if (!valid_rssi(static_cast<int8_t>(rssi))) return "";
+  return rssi >= -65 ? THR_ICON_SIG_3 : rssi >= -80 ? THR_ICON_SIG_2 : THR_ICON_SIG_1;
+}
 
 inline std::string ago(uint32_t s) {
   if (s < 60) return str_sprintf("%u s ago", (unsigned) s);
@@ -195,16 +224,12 @@ inline bool snapshot(Info &in) {
   in.ext_pan_id = hex_bytes(otThreadGetExtendedPanId(ot)->m8, OT_EXT_PAN_ID_SIZE);
   {
     const otMeshLocalPrefix *p = otThreadGetMeshLocalPrefix(ot);
-    otIp6Address a{};
-    memcpy(a.mFields.m8, p->m8, sizeof(p->m8));
-    std::string s = ip6_str(a);  // "fd4e:7a21:c03b:0:0:0:0:0" → keep the 64-bit prefix
-    int colons = 0;
-    size_t cut = s.size();
-    for (size_t i = 0; i < s.size(); i++)
-      if (s[i] == ':' && ++colons == 4) { cut = i; break; }
-    std::string pre = s.substr(0, cut);
-    while (pre.size() > 2 && pre.compare(pre.size() - 2, 2, ":0") == 0) pre.resize(pre.size() - 2);
-    in.mesh_prefix = pre + "::/64";
+    otIp6Prefix pfx{};
+    memcpy(pfx.mPrefix.mFields.m8, p->m8, sizeof(p->m8));
+    pfx.mLength = 64;
+    char buf[OT_IP6_PREFIX_STRING_SIZE];
+    otIp6PrefixToString(&pfx, buf, sizeof(buf));
+    in.mesh_prefix = buf;
   }
   const bool attached = in.role >= OT_DEVICE_ROLE_CHILD;
   in.partition = attached ? otThreadGetPartitionId(ot) : 0;
@@ -254,17 +279,20 @@ inline bool snapshot(Info &in) {
       n.child = ni.mIsChild;
       n.rx_on = ni.mRxOnWhenIdle;
       n.ftd = ni.mFullThreadDevice;
-      n.rssi = ni.mAverageRssi != 0 ? ni.mAverageRssi : ni.mLastRssi;
+      n.rssi = ni.mAverageRssi != OT_RADIO_RSSI_INVALID && ni.mAverageRssi != 0 ? ni.mAverageRssi
+               : (ni.mLastRssi != OT_RADIO_RSSI_INVALID && ni.mLastRssi != 0 ? ni.mLastRssi : RSSI_INVALID);
       n.age_s = ni.mAge;
       n.leader = ni.mRloc16 == in.leader_rloc;
       n.border_router = std::find(brs.begin(), brs.end(), ni.mRloc16) != brs.end();
       in.nbrs.push_back(n);
     }
   }
-  // Routers first (leader on top, then strongest), then this panel's children.
+  // Routers first (leader on top, then strongest measured RSSI), then this panel's children.
   std::sort(in.nbrs.begin(), in.nbrs.end(), [](const Neighbor &a, const Neighbor &b) {
     if (a.child != b.child) return !a.child;
     if (a.leader != b.leader) return a.leader;
+    const bool va = valid_rssi(a.rssi), vb = valid_rssi(b.rssi);
+    if (va != vb) return va;
     return a.rssi > b.rssi;
   });
 
@@ -272,31 +300,41 @@ inline bool snapshot(Info &in) {
   in.tx_retry = mc->mTxRetry;
   in.tx_cca = mc->mTxErrCca;
   in.partition_changes = otThreadGetMleCounters(ot)->mPartitionIdChanges;
-  if (in.rcp_version.empty()) {
-    const char *v = otPlatRadioGetVersionString(ot);
-    if (v != nullptr) in.rcp_version = v;
-  }
   return true;
 }
 
-// Turn the Thread interface on or off to match the mode (the OT lock is taken here).
+// Turn the Thread interface / border routing on or off to match the mode. Returns early without locking
+// unless something changed or the stack just came up.
 inline void reconcile(State &s) {
   using esphome::openthread::InstanceLock;
   auto *c = esphome::openthread::global_openthread_component;
-  if (c == nullptr || !c->is_lock_initialized() || c->is_task_exited()) return;
+  if (c == nullptr || !c->is_lock_initialized() || c->is_task_exited()) {
+    s.reconciled_stack = false;
+    return;
+  }
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
   const bool want_br = s.mode == MODE_BORDER && !s.left;
   if (c->get_border_routing() != want_br) c->set_border_routing(want_br);
 #endif
+  if (s.reconciled_stack && s.reconciled_mode == s.mode && s.reconciled_left == s.left) return;
   const bool want_on = s.mode != MODE_OFF && !s.left;
-  const bool is_on = s.info.role != OT_DEVICE_ROLE_DISABLED;
-  if (want_on == is_on || (want_on && !s.we_disabled)) return;
-  auto lock = InstanceLock::try_acquire(20);
+  if (want_on && !s.we_disabled) {
+    s.reconciled_stack = true;
+    s.reconciled_mode = s.mode;
+    s.reconciled_left = s.left;
+    return;
+  }
+  auto lock = InstanceLock::try_acquire(0);
   if (!lock) return;
-  if (otThreadSetEnabled(lock.get_instance(), want_on) == OT_ERROR_NONE) {
+  otInstance *ot = lock.get_instance();
+  const bool is_on = otThreadGetDeviceRole(ot) != OT_DEVICE_ROLE_DISABLED;
+  if (want_on != is_on && otThreadSetEnabled(ot, want_on) == OT_ERROR_NONE) {
     s.we_disabled = !want_on;
     ESP_LOGI(TAG, "Thread %s", want_on ? "on" : "off (mode Off)");
   }
+  s.reconciled_stack = true;
+  s.reconciled_mode = s.mode;
+  s.reconciled_left = s.left;
 }
 #endif
 
@@ -305,15 +343,14 @@ inline void reconcile(State &s) {
 inline const Info &info() { return detail::state().info; }
 inline int mode() { return detail::state().mode; }
 inline bool left_network() { return detail::state().left; }
-inline uint32_t role_age_ms() { return millis() - detail::state().role_since_ms; }
 
-// Take a fresh snapshot now (Refresh button); tick() does this every second anyway.
+// Take a fresh snapshot now (called when Settings > Thread opens / refreshes).
 inline void update() {
   auto &s = detail::state();
 #ifdef USE_OPENTHREAD
   auto *c = esphome::openthread::global_openthread_component;
   s.info.built = true;
-  s.info.rcp_failed = c != nullptr && c->is_task_exited();
+  s.info.rcp_failed = c != nullptr && c->is_task_exited() && c->is_failed();
   s.info.stack_up = c != nullptr && c->is_lock_initialized() && !c->is_task_exited();
   if (s.info.stack_up) {
     Info next = s.info;
@@ -335,31 +372,51 @@ inline void update() {
 #endif
 }
 
-// Called every second from thread_router.yaml with the "Thread Mode" select.
 #ifdef USE_SELECT
-inline void tick(esphome::select::Select *sel) {
+inline void bind_select(esphome::select::Select *sel) {
   auto &s = detail::state();
-  if (sel != nullptr) {
-    if (!s.set_select) s.set_select = [sel](int i) { sel->make_call().set_index(i).perform(); };
-    const auto idx = sel->active_index();
-    if (idx.has_value()) {
-      s.mode = static_cast<int>(*idx);
-      s.mode_known = true;
-    }
+  if (sel == nullptr) return;
+  if (!s.set_select) s.set_select = [sel](int i) { sel->make_call().set_index(i).perform(); };
+  const auto idx = sel->active_index();
+  if (idx.has_value()) {
+    s.mode = static_cast<int>(*idx);
+    s.mode_known = true;
   }
-  update();
+}
+
+inline void on_select_changed(esphome::select::Select *sel) {
+  bind_select(sel);
 #ifdef USE_OPENTHREAD
+  auto &s = detail::state();
   if (s.mode_known) detail::reconcile(s);
 #endif
 }
+
+// Lightweight 1 s check from thread_router.yaml: keeps mode/stack reconciled without locking in steady state.
+inline void reconcile_tick(esphome::select::Select *sel) {
+  bind_select(sel);
+#ifdef USE_OPENTHREAD
+  auto &s = detail::state();
+  s.info.built = true;
+  auto *c = esphome::openthread::global_openthread_component;
+  s.info.rcp_failed = c != nullptr && c->is_task_exited() && c->is_failed();
+  s.info.stack_up = c != nullptr && c->is_lock_initialized() && !c->is_task_exited();
+  if (s.mode_known) detail::reconcile(s);
+#endif
+}
+
+inline void tick(esphome::select::Select *sel) { reconcile_tick(sel); }
 #endif
 
-// UI: pick a mode (select index). Saved by the select (restore_value), applied by tick().
+// UI: pick a mode (select index). Saved by the select (restore_value), applied immediately via on_select_changed.
 inline void request_mode(int m) {
   auto &s = detail::state();
   if (s.set_select) s.set_select(m);
   s.mode = m;
   s.mode_known = true;
+#ifdef USE_OPENTHREAD
+  detail::reconcile(s);
+#endif
 }
 
 // Leave the network: stop Thread and erase its stored dataset. The YAML dataset brings it back on restart.
@@ -368,13 +425,19 @@ inline bool leave() {
   using esphome::openthread::InstanceLock;
   auto *c = esphome::openthread::global_openthread_component;
   if (c == nullptr || !c->is_lock_initialized() || c->is_task_exited()) return false;
+#ifdef USE_OPENTHREAD_BORDER_ROUTER
+  c->set_border_routing(false);
+#endif
   auto lock = InstanceLock::try_acquire(200);
   if (!lock) return false;
   otInstance *ot = lock.get_instance();
   otThreadSetEnabled(ot, false);
   otIp6SetEnabled(ot, false);
   const otError err = otInstanceErasePersistentInfo(ot);
-  detail::state().left = true;
+  auto &s = detail::state();
+  s.left = true;
+  s.info.role = OT_DEVICE_ROLE_DISABLED;
+  s.info.border_routing_active = false;
   ESP_LOGW(detail::TAG, "Left the Thread network (erase %s); rejoins from the configured dataset on restart",
            err == OT_ERROR_NONE ? "ok" : otThreadErrorToString(err));
   return err == OT_ERROR_NONE;
@@ -437,6 +500,7 @@ inline void init(lv_obj_t *nb_list, lv_obj_t *kv_left, lv_obj_t *kv_right, const
   s.ui_ready = true;
 }
 
+#ifndef USE_ESP32
 // Sample data for the host preview (no radio there).
 inline void demo() {
   auto &s = detail::state();
@@ -457,7 +521,6 @@ inline void demo() {
   in.border_routers = 1;
   in.other_border_router = true;
   in.partition_changes = 1;
-  in.rcp_version = "openthread-esp32/c5e7775; esp32c6";
   in.nbrs = {{0x5400, false, true, true, -48, 2, true, true},   {0x2C00, false, true, true, -61, 5, false, false},
              {0x9800, false, true, true, -70, 1, false, false}, {0xE400, false, true, true, -83, 9, false, false},
              {0x0C01, true, false, false, -55, 12, false, false}};
@@ -467,21 +530,7 @@ inline void demo() {
   s.last_role = 3;
   s.role_since_ms = millis() - (2 * 3600 + 14 * 60) * 1000U;
 }
-
-inline const char *role_name(int role) {
-  switch (role) {
-    case 1: return "Detached";
-    case 2: return "Child";
-    case 3: return "Router";
-    case 4: return "Leader";
-    default: return "Off";
-  }
-}
-
-inline int count_routers(const Info &in) {
-  return static_cast<int>(std::count_if(in.nbrs.begin(), in.nbrs.end(), [](const Neighbor &n) { return !n.child; }));
-}
-inline int count_children(const Info &in) { return static_cast<int>(in.nbrs.size()) - count_routers(in); }
+#endif
 
 // Overview texts. chip_color is ui_success (attached), ui_accent_ink (border router) or ui_muted/ui_error.
 struct Overview {
@@ -527,11 +576,11 @@ inline Overview overview() {
         sub += str_sprintf(" · %d border router%s", in.border_routers, in.border_routers == 1 ? "" : "s");
         sub += in.border_routing_active ? " · Wi-Fi backbone up" : " · waiting for Wi-Fi";
       } else {
-        const int kids = count_children(in);
+        const int kids = detail::count_children(in);
         if (kids > 0) sub += str_sprintf(" · %d child device%s", kids, kids == 1 ? "" : "s");
       }
       o.sub = sub;
-      o.chip = s.mode == MODE_BORDER ? "Border router" : role_name(in.role);
+      o.chip = s.mode == MODE_BORDER ? "Border router" : detail::role_name(in.role);
       o.tone = s.mode == MODE_BORDER ? Overview::ACCENT : Overview::OK;
     }
   }
@@ -546,15 +595,21 @@ inline Overview overview() {
     o.mode_hint = "Your border router keeps the link to Wi-Fi";
   }
 
-  const int nr = count_routers(in), nc = count_children(in);
+  const int nr = detail::count_routers(in), nc = detail::count_children(in);
   if (!in.snap_ok || in.nbrs.empty()) {
     o.nb_sub = attached ? "No neighbours heard yet" : "Not attached";
   } else {
     int best = -128;
-    for (const auto &n : in.nbrs) best = std::max<int>(best, n.rssi);
+    bool have_best = false;
+    for (const auto &n : in.nbrs) {
+      if (detail::valid_rssi(n.rssi)) {
+        best = have_best ? std::max<int>(best, n.rssi) : n.rssi;
+        have_best = true;
+      }
+    }
     o.nb_sub = str_sprintf("%d router%s", nr, nr == 1 ? "" : "s");
     if (nc > 0) o.nb_sub += str_sprintf(" · %d child device%s", nc, nc == 1 ? "" : "s");
-    o.nb_sub += " · best " + detail::dbm(best);
+    if (have_best) o.nb_sub += " · best " + detail::dbm(best);
   }
   o.det_sub = s.mode == MODE_BORDER && in.border_routing_active ? "Border routing on Wi-Fi · PAN ID, mesh prefix"
                                                                   : "Channel, PAN ID, mesh prefix, addresses";
@@ -574,16 +629,13 @@ inline std::string refresh_neighbours() {
   const size_t n = std::max<size_t>(in.nbrs.size(), 1);
   while (s.nb_rows.size() < n) {
     detail::Row r;
-    r.obj = lv_obj_create(s.nb_list);
-    lv_obj_remove_style_all(r.obj);
+    r.obj = panel_label::box(s.nb_list);
     lv_obj_set_size(r.obj, lv_pct(100), 68);
     lv_obj_set_style_pad_left(r.obj, 12, 0);
     lv_obj_set_style_pad_right(r.obj, 12, 0);
     lv_obj_set_style_border_side(r.obj, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(r.obj, 1, 0);
     lv_obj_set_style_border_color(r.obj, lv_color_hex(theme_palette::key(theme_palette::HAIRLINE)), 0);
-    lv_obj_set_scrollable(r.obj, false);
-    lv_obj_set_clickable(r.obj, false);
     r.icon = detail::make_label(r.obj, s.fonts.icons, theme_palette::key(theme_palette::MUTED));
     lv_obj_align(r.icon, LV_ALIGN_LEFT_MID, 0, 0);
     r.title = detail::make_label(r.obj, s.fonts.title, theme_palette::key(theme_palette::INK));
@@ -612,8 +664,7 @@ inline std::string refresh_neighbours() {
       const auto &nb = in.nbrs[i];
       auto &r = s.nb_rows[i];
       detail::set_text(r.icon, nb.leader ? THR_ICON_STAR : nb.child ? THR_ICON_CHILD : THR_ICON_ROUTER);
-      lv_obj_set_style_text_color(
-          r.icon, lv_color_hex(theme_palette::key(nb.leader ? theme_palette::ACCENT_INK : theme_palette::MUTED)), 0);
+      detail::set_text_color(r.icon, theme_palette::key(nb.leader ? theme_palette::ACCENT_INK : theme_palette::MUTED));
       detail::set_text(r.title, str_sprintf("%s 0x%04X", nb.child ? "Child" : "Router", nb.rloc16));
       std::string sub;
       if (nb.child) {
@@ -623,14 +674,14 @@ inline std::string refresh_neighbours() {
         if (nb.leader) sub = "Leader · ";
         if (nb.border_router) sub += "Border router · ";
         sub += "seen " + detail::ago(nb.age_s);
-        sub[0] = static_cast<char>(toupper(sub[0]));
+        sub[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(sub[0])));
       }
       detail::set_text(r.sub, sub);
       detail::set_text(r.val, detail::dbm(nb.rssi));
       detail::set_text(r.bars, detail::sig_bars(nb.rssi));
     }
   }
-  const int nr = count_routers(in), nc = count_children(in);
+  const int nr = detail::count_routers(in), nc = detail::count_children(in);
   std::string cap = str_sprintf("%d router%s in range", nr, nr == 1 ? "" : "s");
   if (nc > 0) cap += str_sprintf(" · %d child device%s", nc, nc == 1 ? "" : "s");
   if (in.snap_ok) {
@@ -648,13 +699,14 @@ inline void refresh_details(const std::string &hosted_version) {
   const bool have = in.built && in.snap_ok;
   auto v = [&](int i, const std::string &t) { detail::set_text(s.kv_l[i], have ? t : std::string("--")); };
   v(0, in.name);
-  v(1, str_sprintf("%u (%u MHz)", (unsigned) in.channel, 2405U + 5U * (in.channel - 11U)));
+  v(1, in.channel >= 11 && in.channel <= 26 ? str_sprintf("%u (%u MHz)", (unsigned) in.channel, 2405U + 5U * (in.channel - 11U))
+                                            : std::string("--"));
   v(2, str_sprintf("0x%04X", in.pan_id));
   v(3, detail::short_hex(in.ext_pan_id));
   v(4, in.mesh_prefix);
   v(5, in.partition ? str_sprintf("0x%08X", (unsigned) in.partition) : std::string("--"));
   v(6, in.leader_rloc != 0xFFFF ? str_sprintf("Router 0x%04X", in.leader_rloc) : std::string("--"));
-  v(7, std::string(role_name(in.role)) + (in.role >= 2 ? " · " + detail::duration(role_age_ms()) : ""));
+  v(7, std::string(detail::role_name(in.role)) + (in.role >= 2 ? " · " + detail::duration(detail::role_age_ms()) : ""));
   v(8, in.rloc16 != 0xFFFF ? str_sprintf("0x%04X", in.rloc16) : std::string("--"));
   v(9, detail::short_hex(in.ext_addr));
   {
@@ -668,7 +720,7 @@ inline void refresh_details(const std::string &hosted_version) {
 
   std::string fw = !in.built ? "Wi-Fi + BLE" : in.rcp_failed ? "No Thread radio" : "Thread RCP";
   detail::set_text(s.kv_r[0], fw);
-  lv_obj_set_style_text_color(s.kv_r[0], lv_color_hex(theme_palette::key(in.rcp_failed ? theme_palette::ERROR : theme_palette::INK)), 0);
+  detail::set_text_color(s.kv_r[0], theme_palette::key(in.rcp_failed ? theme_palette::ERROR : theme_palette::INK));
   detail::set_text(s.kv_r[1], (hosted_version.empty() || hosted_version == "unknown" ? std::string("--") : hosted_version) + " · SDIO");
   detail::set_text(s.kv_r[2], have ? str_sprintf("%u", (unsigned) in.tx_retry) : std::string("--"));
   detail::set_text(s.kv_r[3], have ? str_sprintf("%u", (unsigned) in.tx_cca) : std::string("--"));

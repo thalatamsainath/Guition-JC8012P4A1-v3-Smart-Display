@@ -106,7 +106,6 @@ struct RuntimeState {
   std::atomic<bool> just_finished{false};
 
   // Shared Core 1 -> Core 0 motion parameters
-  std::atomic<uint32_t> job_gen{0};
   std::atomic<uint8_t> task_mode{static_cast<uint8_t>(TaskMode::IDLE)};
   std::atomic<uint32_t> drag_target_off{0};
   std::atomic<bool> drag_release_pending{false};
@@ -362,7 +361,6 @@ inline void slide_task_fn(void * /*arg*/) {
     if (mode == TaskMode::IDLE) {
       continue;
     }
-    const uint32_t my_gen = st.job_gen.load(std::memory_order_acquire);
 
     bool cancelled = false;
     uint32_t frames = 0;
@@ -436,14 +434,12 @@ inline void slide_task_fn(void * /*arg*/) {
       }
     }
 
-    if (st.job_gen.load(std::memory_order_acquire) == my_gen) {
-      st.task_mode.store(static_cast<uint8_t>(TaskMode::IDLE), std::memory_order_release);
-      st.running.store(false, std::memory_order_release);
-      if (!cancelled) {
-        lvgl_rotation::set_output_paused(false);
-        st.just_finished.store(true, std::memory_order_release);
-      }
+    if (!cancelled) {
+      lvgl_rotation::set_output_paused(false);
+      st.just_finished.store(true, std::memory_order_release);
     }
+    st.task_mode.store(static_cast<uint8_t>(TaskMode::IDLE), std::memory_order_release);
+    st.running.store(false, std::memory_order_release);
     xSemaphoreGive(st.idle_sem);
   }
 }
@@ -524,7 +520,8 @@ inline void fill_overscroll_bg(RuntimeState &st, int dir) {
     p32[i] = c32;
   }
   const size_t bytes = static_cast<size_t>(OVERSCROLL_STRIP_PX) * st.fb_w * sizeof(uint16_t);
-  esp_cache_msync(st.snap_b + static_cast<size_t>(y_start) * st.fb_w, bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+  esp_cache_msync(st.snap_b + static_cast<size_t>(y_start) * st.fb_w, bytes,
+                  ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
 }
 
 inline void render_target(RuntimeState &st, int target, bool announce) {
@@ -540,7 +537,6 @@ inline void render_target(RuntimeState &st, int target, bool announce) {
 inline void launch_slide(RuntimeState &st, TaskMode mode) {
   st.cancel.store(false, std::memory_order_release);
   st.just_finished.store(false, std::memory_order_release);
-  st.job_gen.fetch_add(1, std::memory_order_acq_rel);
   st.task_mode.store(static_cast<uint8_t>(mode), std::memory_order_release);
   st.running.store(true, std::memory_order_release);
   xTaskNotifyGive(st.task);
@@ -571,9 +567,9 @@ inline void begin_interactive_drag(RuntimeState &st, lv_indev_t *indev, int cur_
     render_target(st, target_idx, false);
   }
 
-  // 3. Hand dpi_fb to Core 0 in live 1:1 DRAG mode.
-  lvgl_rotation::set_output_paused(true);
+  // 3. Wait for Core 0 idle first, then pause Core 1 flushes and hand dpi_fb to Core 0 in 1:1 DRAG mode.
   xSemaphoreTake(st.idle_sem, portMAX_DELAY);
+  lvgl_rotation::set_output_paused(true);
   st.from_idx = cur_idx;
   st.to_idx = overscroll ? cur_idx : target_idx;
   st.dir = dir;
@@ -815,9 +811,9 @@ inline void go_to(int target_idx) {
   // 3. Copy updated top bar strip (cols 720..799) from snap_b -> dpi_fb so the active tab highlights immediately.
   detail::blit_rect_dma2d(st, st.snap_b, st.dpi_fb, detail::TOPBAR_X, 0, 0, detail::TOPBAR_W, st.fb_h);
 
-  // 4. Pause live Core 1 flushes and hand dpi_fb to Core 0 for the 60 fps glide!
-  lvgl_rotation::set_output_paused(true);
+  // 4. Take idle_sem before pausing Core 1 flushes so Core 0 cannot unpause a newly launched slide.
   xSemaphoreTake(st.idle_sem, portMAX_DELAY);  // mark Core 0 busy
+  lvgl_rotation::set_output_paused(true);
   st.from_idx = cur_idx;
   st.to_idx = target_idx;
   st.dir = (target_idx > cur_idx) ? 1 : -1;
@@ -864,12 +860,30 @@ inline void install(lv_obj_t *tv, std::initializer_list<lv_obj_t *> tiles, std::
   st.snap_a = static_cast<uint16_t *>(heap_caps_aligned_alloc(64, st.fb_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   st.snap_b = static_cast<uint16_t *>(heap_caps_aligned_alloc(64, st.fb_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   st.idle_sem = xSemaphoreCreateBinary();
-  if (st.snap_a == nullptr || st.snap_b == nullptr || st.idle_sem == nullptr) {
-    ESP_LOGE(detail::TAG, "Failed to allocate PSRAM slide snapshots");
+  auto cleanup_install = [&]() {
+    if (st.dma != nullptr) {
+      if (st.dma->pool != nullptr) dma2d_release_pool(st.dma->pool);
+      if (st.dma->tx_desc != nullptr) heap_caps_free(st.dma->tx_desc);
+      if (st.dma->rx_desc != nullptr) heap_caps_free(st.dma->rx_desc);
+      if (st.dma->trans_desc != nullptr) heap_caps_free(st.dma->trans_desc);
+      if (st.dma->done_sem != nullptr) vSemaphoreDelete(st.dma->done_sem);
+      heap_caps_free(st.dma);
+      st.dma = nullptr;
+      st.dma_ready = false;
+    }
+    if (st.idle_sem != nullptr) {
+      vSemaphoreDelete(st.idle_sem);
+      st.idle_sem = nullptr;
+    }
     if (st.snap_a != nullptr) heap_caps_free(st.snap_a);
     if (st.snap_b != nullptr) heap_caps_free(st.snap_b);
     st.snap_a = nullptr;
     st.snap_b = nullptr;
+  };
+
+  if (st.snap_a == nullptr || st.snap_b == nullptr || st.idle_sem == nullptr) {
+    ESP_LOGE(detail::TAG, "Failed to allocate PSRAM slide snapshots");
+    cleanup_install();
     return;
   }
   xSemaphoreGive(st.idle_sem);
@@ -879,6 +893,7 @@ inline void install(lv_obj_t *tv, std::initializer_list<lv_obj_t *> tiles, std::
   if (!panel_task::start(detail::slide_task_fn, "page_slide", 4096, 5, &st.task)) {
     ESP_LOGE(detail::TAG, "Failed to start Core 0 page_slide task");
     st.task = nullptr;
+    cleanup_install();
     return;
   }
 

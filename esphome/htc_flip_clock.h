@@ -298,6 +298,7 @@ inline void paint(Tile &t) {
 // Call once at boot with the two empty tile cards (Hours, Minutes) and the digit font; builds their parts.
 inline void install(lv_obj_t *hour_card, lv_obj_t *min_card, const lv_font_t *font, bool light = false) {
   auto &s = detail::state();
+  if (s.installed || hour_card == nullptr || min_card == nullptr || font == nullptr) return;
   s.c = light ? &detail::LIGHT : &detail::DARK;
   detail::build(s.hour, hour_card, font);
   detail::build(s.min, min_card, font);

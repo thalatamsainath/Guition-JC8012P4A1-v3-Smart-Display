@@ -56,8 +56,8 @@ struct Stats {
 #include "esp_timer.h"
 #include "esp_video_device.h"
 #include "esp_video_init.h"
+#include "esphome/core/log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "panel_task.h"
 #include "linux/videodev2.h"
@@ -430,6 +430,10 @@ inline bool capture_and_encode(const uint8_t **out_ptr, size_t *out_len) {
   if (ioctl(s.cam_fd, VIDIOC_DQBUF, &cbuf) != 0) {
     return false;
   }
+  if (cbuf.index >= CAP_BUFS || s.cap_buf[cbuf.index] == nullptr) {
+    ioctl(s.cam_fd, VIDIOC_QBUF, &cbuf);
+    return false;
+  }
 
   const uint8_t *raw = s.cap_buf[cbuf.index];
   // Pace to TARGET_FPS while keeping CSI/ISP draining smoothly at sensor native rate.
@@ -643,7 +647,7 @@ inline bool open_pipeline() {
   s.last_enc_us = 0;
   s.last_frame_us = esp_timer_get_time();
   set_error("");
-  update_stats(true, 0, 0, 0, sensor_name);
+  update_stats(false, 0, 0, 0, sensor_name);
 
   // Warm up 2 ISP frames and encode 1 IDR frame so SPS/PPS are ready for DESCRIBE SDP.
   for (int i = 0; i < 2; i++) {
@@ -919,30 +923,36 @@ inline void handle_rtsp_request(Client &c, const char *req, size_t req_len) {
 
     if (tr_line.find("TCP") != std::string::npos || tr_line.find("interleaved") != std::string::npos) {
       c.tcp_interleaved = true;
-      int ch0 = 0, ch1 = 1;
+      int ch0 = 0, ch1 = -1;
       const size_t pos = tr_line.find("interleaved=");
       if (pos != std::string::npos) std::sscanf(tr_line.c_str() + pos + 12, "%d-%d", &ch0, &ch1);
       c.tcp_rtp_ch = static_cast<uint8_t>(std::max(0, std::min(254, ch0)));
+      const int rsp_ch0 = static_cast<int>(c.tcp_rtp_ch);
+      const int rsp_ch1 = rsp_ch0 + 1;
       c.setup_done = true;
       rlen = std::snprintf(resp, sizeof(resp),
                            "RTSP/1.0 200 OK\r\n"
                            "CSeq: %d\r\n"
                            "Transport: RTP/AVP/TCP;unicast;interleaved=%d-%d\r\n"
                            "Session: %08X;timeout=60\r\n\r\n",
-                           cseq, ch0, ch1, static_cast<unsigned>(c.session_id));
+                           cseq, rsp_ch0, rsp_ch1, static_cast<unsigned>(c.session_id));
     } else {
       c.tcp_interleaved = false;
       int cp0 = 0, cp1 = 0;
       const size_t pos = tr_line.find("client_port=");
       if (pos != std::string::npos) std::sscanf(tr_line.c_str() + pos + 12, "%d-%d", &cp0, &cp1);
-      if (cp0 <= 0) {
+      if (cp0 <= 0 || cp0 > 65534) {
         rlen = std::snprintf(resp, sizeof(resp), "RTSP/1.0 461 Unsupported Transport\r\nCSeq: %d\r\n\r\n", cseq);
       } else {
+        const int rtcp_cp = (cp1 > 0 && cp1 <= 65535) ? cp1 : (cp0 + 1);
         c.udp_rtp_port = static_cast<uint16_t>(cp0);
-        if (c.udp_fd < 0) {
-          c.udp_fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (c.udp_fd >= 0) {
+          close(c.udp_fd);
+          c.udp_fd = -1;
         }
-        uint16_t srv_port = 50000;
+        c.udp_fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        uint16_t srv_port = 0;
+        bool bound = false;
         if (c.udp_fd >= 0) {
           struct sockaddr_in bind_addr{};
           bind_addr.sin_family = AF_INET;
@@ -952,17 +962,27 @@ inline void handle_rtsp_request(Client &c, const char *req, size_t req_len) {
             socklen_t bl = sizeof(bind_addr);
             if (getsockname(c.udp_fd, reinterpret_cast<struct sockaddr *>(&bind_addr), &bl) == 0) {
               srv_port = ntohs(bind_addr.sin_port);
+              bound = true;
             }
           }
+          if (!bound) {
+            close(c.udp_fd);
+            c.udp_fd = -1;
+          }
         }
-        c.setup_done = true;
-        rlen = std::snprintf(resp, sizeof(resp),
-                             "RTSP/1.0 200 OK\r\n"
-                             "CSeq: %d\r\n"
-                             "Transport: RTP/AVP;unicast;client_port=%d-%d;server_port=%u-%u\r\n"
-                             "Session: %08X;timeout=60\r\n\r\n",
-                             cseq, cp0, cp1 > 0 ? cp1 : (cp0 + 1), static_cast<unsigned>(srv_port),
-                             static_cast<unsigned>(srv_port + 1U), static_cast<unsigned>(c.session_id));
+        if (!bound) {
+          c.setup_done = false;
+          rlen = std::snprintf(resp, sizeof(resp), "RTSP/1.0 500 Internal Server Error\r\nCSeq: %d\r\n\r\n", cseq);
+        } else {
+          c.setup_done = true;
+          rlen = std::snprintf(resp, sizeof(resp),
+                               "RTSP/1.0 200 OK\r\n"
+                               "CSeq: %d\r\n"
+                               "Transport: RTP/AVP;unicast;client_port=%d-%d;server_port=%u-%u\r\n"
+                               "Session: %08X;timeout=60\r\n\r\n",
+                               cseq, cp0, rtcp_cp, static_cast<unsigned>(srv_port),
+                               static_cast<unsigned>(srv_port + 1U), static_cast<unsigned>(c.session_id));
+        }
       }
     }
   } else if (std::strcmp(method, "PLAY") == 0) {
@@ -981,15 +1001,10 @@ inline void handle_rtsp_request(Client &c, const char *req, size_t req_len) {
                            static_cast<unsigned>(c.rtp_seq), static_cast<unsigned>(s.rtp_ts));
       ESP_LOGI(TAG, "RTSP PLAY started (%s)", c.tcp_interleaved ? "TCP interleaved" : "UDP");
     }
-  } else if (std::strcmp(method, "PAUSE") == 0) {
-    c.playing = false;
-    rlen = std::snprintf(resp, sizeof(resp), "RTSP/1.0 200 OK\r\nCSeq: %d\r\nSession: %08X\r\n\r\n",
-                         cseq, static_cast<unsigned>(c.session_id));
-  } else if (std::strcmp(method, "GET_PARAMETER") == 0) {
-    rlen = std::snprintf(resp, sizeof(resp), "RTSP/1.0 200 OK\r\nCSeq: %d\r\nSession: %08X\r\n\r\n",
-                         cseq, static_cast<unsigned>(c.session_id));
-  } else if (std::strcmp(method, "TEARDOWN") == 0) {
-    teardown = true;
+  } else if (std::strcmp(method, "PAUSE") == 0 || std::strcmp(method, "GET_PARAMETER") == 0 ||
+             std::strcmp(method, "TEARDOWN") == 0) {
+    if (method[0] == 'P') c.playing = false;
+    else if (method[0] == 'T') teardown = true;
     rlen = std::snprintf(resp, sizeof(resp), "RTSP/1.0 200 OK\r\nCSeq: %d\r\nSession: %08X\r\n\r\n",
                          cseq, static_cast<unsigned>(c.session_id));
   } else {
@@ -1255,7 +1270,13 @@ inline void init(int i2c_port, const char *user = nullptr, const char *pass = nu
 inline void set_enabled(bool en) {
   auto &s = detail::st();
   s.enabled.store(en, std::memory_order_release);
-  if (!en) detail::set_error("");
+  portENTER_CRITICAL(&s.stats_mux);
+  s.stats.enabled = en;
+  if (!en) {
+    s.stats.streaming = false;
+    s.stats.error[0] = '\0';
+  }
+  portEXIT_CRITICAL(&s.stats_mux);
   if (s.task != nullptr) {
     xTaskNotifyGive(s.task);
   } else if (en && s.initialized && !panel_task::start(detail::worker_task, "p4_rtsp_cam", 10240, 2, &s.task)) {

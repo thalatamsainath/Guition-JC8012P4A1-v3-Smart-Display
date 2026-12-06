@@ -64,6 +64,8 @@ inline Storage storage() {
   return s;
 }
 
+namespace detail {
+
 // The largest free block needs a walk over every heap block with the heap lock held (interrupts off). That is
 // ~0.09 ms for internal RAM but ~3 ms for the 32 MB PSRAM heap, long enough to make the display skip a refresh
 // (visible flashing), so PSRAM only reports the O(1) figures.
@@ -75,8 +77,11 @@ inline Heap heap(uint32_t caps, bool walk) {
   h.min_free = heap_caps_get_minimum_free_size(caps);
   return h;
 }
-inline Heap internal() { return heap(MALLOC_CAP_INTERNAL, true); }
-inline Heap psram() { return heap(MALLOC_CAP_SPIRAM, false); }
+
+}  // namespace detail
+
+inline Heap internal() { return detail::heap(MALLOC_CAP_INTERNAL, true); }
+inline Heap psram() { return detail::heap(MALLOC_CAP_SPIRAM, false); }
 
 #else  // Host preview: representative figures
 
