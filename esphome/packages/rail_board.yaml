@@ -31,7 +31,7 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_transit);'
+            lambda: 'return !id(panel_screen_off) && !id(nightstand_open) && lv_tileview_get_tile_active(id(main_tileview)) == id(tile_transit);'
           then:
             - script.execute: rail_load
 
@@ -51,12 +51,13 @@ script:
       body: std::string
     then:
       - lambda: |-
-          auto set = [](lv_obj_t *o, const std::string &t) { lv_label_set_text(o, t.c_str()); };
+          auto set = [](lv_obj_t *o, const std::string &t) { panel_label::set_text(o, t); };
           auto show = [](lv_obj_t *o, bool on) {
             if (on) lv_obj_set_hidden(o, false); else lv_obj_set_hidden(o, true);
           };
-          auto kind_color = [](int k) {
-            return lv_color_hex(k == 2 ? ${ui_error} : (k == 1 ? ${ui_accent_ink} : ${ui_success}));
+          auto time_tail = [](const std::string &s) -> std::string {
+            const size_t sp = s.find(' ');
+            return sp == std::string::npos ? s : s.substr(sp + 1);
           };
           if (status <= 0) {
             set(id(rail_dest), "Can't reach the companion");
@@ -102,11 +103,11 @@ script:
               int k = h["k"] | 0, late = h["late"] | 0;
               std::string t = h["t"] | "", s = h["s"] | "";
               std::string status_txt = k == 0 ? t + " \u00b7 on time"
-                                     : (late > 0 ? t + " \u00b7 expected " + s.substr(s.find(' ') + 1) +
+                                     : (late > 0 ? t + " \u00b7 expected " + time_tail(s) +
                                                    str_sprintf(" \u00b7 %d min late", late)
                                                  : t + " \u00b7 " + s);
               set(id(rail_status), status_txt);
-              lv_obj_set_style_text_color(id(rail_status), kind_color(k), 0);
+              lv_obj_set_style_text_color(id(rail_status), rail_stops::status_color(k), 0);
               std::string meta = h["o"] | "";
               int coaches = h["coaches"] | 0;
               if (coaches > 0) meta += str_sprintf(" \u00b7 %d coaches", coaches);
@@ -124,7 +125,7 @@ script:
               show(id(rail_calls_line), n > 1);
               lv_obj_set_height(id(rail_calls_line), n > 1 ? (n - 1) * 46 : 0);
               int more = h["more"] | 0;
-              set(id(rail_more), more > 0 ? str_sprintf("+%d more stop%s · tap for all", more, more == 1 ? "" : "s")
+              set(id(rail_more), more > 0 ? str_sprintf("+%d more stop%s \u00b7 tap for all", more, more == 1 ? "" : "s")
                                           : std::string("Tap for train details"));
             }
 
@@ -145,7 +146,7 @@ script:
               std::string p = row["p"] | "";
               set(rp[r], p.empty() ? "-" : p);
               set(rs[r], row["s"] | "");
-              lv_obj_set_style_text_color(rs[r], kind_color(row["k"] | 0), 0);
+              lv_obj_set_style_text_color(rs[r], rail_stops::status_color(row["k"] | 0), 0);
               show(rows[r], true);
               lv_obj_set_style_border_width(rows[r], 1, 0);
               lv_obj_set_style_border_color(rows[r], lv_color_hex(${ui_hairline}), 0);
@@ -180,7 +181,7 @@ script:
             if (i == 0) lv_obj_add_state(pills[i], LV_STATE_CHECKED); else lv_obj_remove_state(pills[i], LV_STATE_CHECKED);
           }
 
-  # Make station CRS the current one (front of recents, max 4 kept) and load it.
+  # Make station CRS the current one (front of recents, max 3 kept) and load it.
   - id: rail_select
     parameters:
       crs: std::string
@@ -193,7 +194,7 @@ script:
             const std::string &r = id(rail_recents).state;
             size_t pos = 0;
             int kept = 1;
-            while (pos < r.size() && kept < 4) {
+            while (pos < r.size() && kept < 3) {
               size_t end = r.find(';', pos);
               std::string item = r.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
               pos = end == std::string::npos ? r.size() : end + 1;
@@ -321,7 +322,7 @@ script:
             - lambda: |-
                 lv_label_set_text(id(rail_tr_cap), "");
                 lv_label_set_text(id(rail_tr_time), "");
-                lv_label_set_text(id(rail_tr_dest), "Loading train…");
+                lv_label_set_text(id(rail_tr_dest), "Loading train\u2026");
                 for (auto *o : {id(rail_tr_via), id(rail_tr_status), id(rail_tr_from), id(rail_tr_reason),
                                  id(rail_tr_plat), id(rail_tr_due), id(rail_tr_op), id(rail_tr_coach)})
                   lv_label_set_text(o, "");
@@ -361,19 +362,21 @@ script:
             set(id(rail_tr_via), via);
             int k = d["k"] | 0, late = d["late"] | 0;
             std::string s = d["s"] | "";
+            const size_t sp = s.find(' ');
+            const std::string tail = sp == std::string::npos ? s : s.substr(sp + 1);
             std::string status_txt = k == 0 ? std::string("On time")
-                               : (late > 0 ? "Expected " + s.substr(s.find(' ') + 1) + str_sprintf(" · %d min late", late) : s);
+                               : (late > 0 ? "Expected " + tail + str_sprintf(" \u00b7 %d min late", late) : s);
             set(id(rail_tr_status), status_txt);
             lv_obj_set_style_text_color(id(rail_tr_status), rail_stops::status_color(k), 0);
             std::string plat = d["p"] | "";
             set(id(rail_tr_plat), plat.empty() ? "TBC" : plat);
             JsonVariant due = d["due"];
-            set(id(rail_tr_due), due.isNull() ? std::string("–")
+            set(id(rail_tr_due), due.isNull() ? std::string("\u2013")
                                               : (due.as<int>() == 0 ? std::string("Now") : str_sprintf("%d min", due.as<int>())));
             std::string op = d["o"] | "";
-            set(id(rail_tr_op), op.empty() ? "–" : op);
+            set(id(rail_tr_op), op.empty() ? "\u2013" : op);
             int coaches = d["coaches"] | 0;
-            set(id(rail_tr_coach), coaches > 0 ? str_sprintf("%d", coaches) : std::string("–"));
+            set(id(rail_tr_coach), coaches > 0 ? str_sprintf("%d", coaches) : std::string("\u2013"));
             std::string from = d["from"] | "";
             set(id(rail_tr_from), from.empty() || from == station ? std::string("Starts here") : "Started at " + from);
             set(id(rail_tr_reason), d["reason"] | "");
@@ -382,7 +385,7 @@ script:
             rail_stops::render(id(rail_tr_list), calls, id(font_md)->get_lv_font(), id(font_caption)->get_lv_font());
             const int total = calls.size();
             set(id(rail_tr_calls_cap), total == 0 ? std::string("No later stops listed")
-                                     : str_sprintf("Calling at · %d stop%s", total, total == 1 ? "" : "s"));
+                                     : str_sprintf("Calling at \u00b7 %d stop%s", total, total == 1 ? "" : "s"));
             return true;
           });
 

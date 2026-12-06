@@ -17,12 +17,18 @@ globals:
 interval:
   - interval: 30s
     then:
-      - script.execute: refresh_radar_if_stale
+      - if:
+          condition:
+            lambda: 'return !id(panel_screen_off) && !id(nightstand_open);'
+          then:
+            - script.execute: refresh_radar_if_stale
   # Every minute while Today is showing, every 5 minutes otherwise (keeps the page fresh for when it comes back),
   # and every 10 s until the first good response after boot.
   - interval: 10s
     then:
       - lambda: |-
+          const bool awake = !id(panel_screen_off) && !id(nightstand_open);
+          if (!awake && id(today_loaded)) return;
           static uint8_t ticks = 0;
           ticks++;
           const bool visible = lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today);

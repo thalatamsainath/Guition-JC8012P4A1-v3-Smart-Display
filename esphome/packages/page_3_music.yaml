@@ -111,7 +111,7 @@ widgets:
                     - homeassistant.action:
                         action: media_player.media_previous_track
                         data:
-                          entity_id: !lambda 'static const char *E[] = {"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}; return std::string(E[std::clamp(id(active_speaker), 0, 2)]);'
+                          entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                   widgets:
                     - label: { text: "\uE045", text_font: font_icons_lg, align: CENTER }
 
@@ -127,7 +127,7 @@ widgets:
                     - homeassistant.action:
                         action: media_player.media_play_pause
                         data:
-                          entity_id: !lambda 'static const char *E[] = {"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}; return std::string(E[std::clamp(id(active_speaker), 0, 2)]);'
+                          entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                   widgets:
                     - label: { id: music_play_btn_lbl, text: "\uE037", text_font: font_icons_lg, align: CENTER }
 
@@ -143,7 +143,7 @@ widgets:
                     - homeassistant.action:
                         action: media_player.media_next_track
                         data:
-                          entity_id: !lambda 'static const char *E[] = {"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}; return std::string(E[std::clamp(id(active_speaker), 0, 2)]);'
+                          entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                   widgets:
                     - label: { text: "\uE044", text_font: font_icons_lg, align: CENTER }
 
@@ -173,7 +173,7 @@ widgets:
                     - homeassistant.action:
                         action: media_player.volume_set
                         data:
-                          entity_id: !lambda 'static const char *E[] = {"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}; return std::string(E[std::clamp(id(active_speaker), 0, 2)]);'
+                          entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                           volume_level: !lambda 'return x / 100.0f;'
               - label: { text: "\uE050", text_font: font_material_icons, text_color: "${ui_muted}" }
         # Speaker selector ("Playing on")
@@ -350,7 +350,7 @@ widgets:
                     - homeassistant.action:
                         action: music_assistant.play_media
                         data:
-                          entity_id: !lambda 'static const char *E[] = {"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}; return std::string(E[std::clamp(id(active_speaker), 0, 2)]);'
+                          entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                           media_id: !lambda 'return id(br_id);'
                   layout:
                     type: FLEX

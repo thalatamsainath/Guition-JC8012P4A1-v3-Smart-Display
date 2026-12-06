@@ -76,6 +76,7 @@ script:
     then:
       - script.execute: close_settings
       - script.execute: close_conn_info
+      - script.execute: close_rad_ctrl
       - lambda: |-
           if (idx < 1 || idx > 7) return;
           page_slide::cancel();
@@ -243,7 +244,12 @@ script:
   # Radiators popover: all five TRVs at once. Target changes are optimistic, HA confirms afterwards.
   - id: open_rad_ctrl
     then:
-      - lambda: 'id(rad_ctrl_open) = true;'
+      - script.execute: close_settings
+      - script.execute: close_conn_info
+      - script.execute: close_light_ctrl
+      - lambda: |-
+          page_slide::cancel();
+          id(rad_ctrl_open) = true;
       - script.execute: rad_ctrl_sync
       - lambda: 'lv_obj_set_hidden(id(rad_ctrl_scrim), false);'
 
@@ -380,8 +386,7 @@ script:
           // Cleaning: the button sends it home; otherwise it starts a clean.
           panel_label::set_text(id(vacuum_btn_icon), x == "cleaning" ? "\uE88A" : "\uE037");
 
-  # 7-day energy bars. sensor.guition_energy_week = "YYYY-MM-DD=kWh,..." for the last 7 days (template sensor, homeassistant/guition_energy.yaml);
-  # today's bar uses the live meter value when it is higher.
+  # 7-day energy bars. sensor.guition_energy_week = "YYYY-MM-DD=kWh,..." for the last 7 days (template sensor, homeassistant/guition_energy.yaml).
   - id: refresh_energy
     then:
       - lambda: |-

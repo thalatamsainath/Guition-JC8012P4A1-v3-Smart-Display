@@ -89,6 +89,9 @@ globals:
   - id: music_picture
     type: std::string
     initial_value: '""'
+  - id: music_speaker_entities
+    type: std::array<const char *, {N}>
+    initial_value: 'std::array<const char *, {N}>{{{ents}}}'
 
 script:
   # Album art: debounced and fetched off-loop on Core 0 via async_image::fetch().
@@ -100,7 +103,7 @@ script:
           if (lv_tileview_get_tile_active(id(main_tileview)) != id(tile_music) || id(music_picture).empty())
             return;
           const std::string url =
-              std::string("${{companion_url}}/api/art.jpg?size=280&src=") + music_helpers::url_encode(id(music_picture));
+              std::string("${{companion_url}}/api/art.jpg?size=288&src=") + music_helpers::url_encode(id(music_picture));
           const bool stuck = id(art_downloading) && millis() - id(art_started_ms) > 15000;
           if (url == id(art_loaded_url) || (id(art_downloading) && !stuck)) return;
           id(art_loaded_url) = url;
@@ -124,8 +127,8 @@ script:
             - homeassistant.action:
                 action: music_assistant.transfer_queue
                 data:
-                  entity_id: !lambda 'static const char *E[] = {{{ents}}}; return std::string(E[std::clamp(index, 0, {N - 1})]);'
-                  source_player: !lambda 'static const char *E[] = {{{ents}}}; return std::string(E[std::clamp(id(active_speaker), 0, {N - 1})]);'
+                  entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(index, 0, {N - 1})]);'
+                  source_player: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, {N - 1})]);'
       - lambda: 'id(active_speaker) = std::clamp(index, 0, {N - 1});'
       - script.execute: refresh_music_ui
 
@@ -174,8 +177,8 @@ script:
           const float d = dur[a]->state;
           if (std::isnan(d) || d <= 0) {{
             lv_bar_set_value(id(music_progress), 0, LV_ANIM_OFF);
-            lv_label_set_text(id(music_elapsed_lbl), "--:--");
-            lv_label_set_text(id(music_duration_lbl), "--:--");
+            panel_label::set_text(id(music_elapsed_lbl), "--:--");
+            panel_label::set_text(id(music_duration_lbl), "--:--");
             return;
           }}
           float e = std::isnan(pos[a]->state) ? 0 : pos[a]->state;
@@ -186,8 +189,8 @@ script:
           }}
           e = std::max(0.0f, std::min(e, d));
           lv_bar_set_value(id(music_progress), (int32_t) (e * 1000 / d), LV_ANIM_OFF);
-          lv_label_set_text(id(music_elapsed_lbl), music_helpers::mmss(e).c_str());
-          lv_label_set_text(id(music_duration_lbl), music_helpers::mmss(d).c_str());
+          panel_label::set_text(id(music_elapsed_lbl), music_helpers::mmss(e));
+          panel_label::set_text(id(music_duration_lbl), music_helpers::mmss(d));
 
 sensor:
 {volume_sensors}
@@ -199,7 +202,11 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_music);'
+            lambda: |-
+              if (id(panel_screen_off) || id(nightstand_open) ||
+                  lv_tileview_get_tile_active(id(main_tileview)) != id(tile_music)) return false;
+              std::array<text_sensor::TextSensor *, {N}> st = {arr('state')};
+              return st[std::clamp(id(active_speaker), 0, {N - 1})]->state == "playing";
           then:
             - script.execute: refresh_progress
 """

@@ -66,7 +66,7 @@ esp32:
       # Optimise for speed (-O2) instead of size: LVGL draws and rotates every pixel in software here.
       # The image still fits easily in the 7.75 MB app slot.
       compiler_optimization: PERF
-      # Execute firmware & rodata (fonts/icons) from 200 MHz Hex PSRAM instead of slower SPI Flash.
+      # Execute firmware & rodata (fonts/icons) from 250 MHz Hex PSRAM instead of slower SPI Flash.
       execute_from_psram: true
       # LVGL draws on the loop task. With the deeper Settings trees (Network lists, keyboard sheet) the default
       # 8 KB stack overflowed inside the RGB565 blend handler (fault on its first stack store).
@@ -166,6 +166,17 @@ light:
     output: backlight_pwm
     restore_mode: ALWAYS_ON
     default_transition_length: 250ms
+    on_state:
+      - lambda: |-
+          if (!id(display_backlight).remote_values.is_on() || id(panel_dimmed) ||
+              id(panel_bright_dragging) || id(panel_wake_backlight).is_running()) {
+            return;
+          }
+          const int pct = std::max(10, std::min(100, static_cast<int>(id(display_backlight).remote_values.get_brightness() * 100.0f + 0.5f)));
+          if (pct != id(panel_brightness)) {
+            id(panel_brightness) = pct;
+            id(panel_prefs_changed).execute();
+          }
 
 display:
   - platform: mipi_dsi

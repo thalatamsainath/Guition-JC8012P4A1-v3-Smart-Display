@@ -207,7 +207,7 @@ globals:
     type: int
     restore_value: true
     initial_value: '80'
-  # Settings dialog section shown (0 Display, 1 Appearance, 2 Sound & voice, 3 System, 4 Advanced).
+  # Settings dialog section shown (0 Display, 1 Appearance, 2 Sound & voice, 3 System, 4 Advanced, 5 Network, 6 Thread).
   - id: settings_section
     type: int
     initial_value: '0'
@@ -263,7 +263,7 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return id(settings_open);'
+            lambda: 'return id(settings_open) && id(settings_section) >= 2;'
           then:
             - script.execute: settings_refresh
       - if:
@@ -317,12 +317,12 @@ interval:
             id(apply_theme).execute();  // "Dark theme at night" follows the window
           }
 
-          const bool blocking_modal = id(settings_open) || id(conn_info_open) || id(light_ctrl_open) || id(nightstand_manual);
+          const bool blocking_modal = id(settings_open) || id(conn_info_open) || id(light_ctrl_open) || id(rad_ctrl_open) || id(nightstand_manual);
           const uint32_t idle_ms = now_ms - id(panel_last_touch_ms);
 
           // Return to the first page (Today) after the chosen idle time (once per idle period).
           // Auto-opened Nightstand does not block this: page_slide::go_to(0) detects the covering
-          // scrim and snaps main_tileview to Home silently without animating behind the clock.
+          // scrim and snaps main_tileview to Today silently without animating behind the clock.
           static const uint32_t home_secs[] = {0, 120, 300, 600};
           const uint32_t home_s = home_secs[std::min<size_t>(id(return_home_select).active_index().value_or(0), 3)];
           if (home_s > 0 && !blocking_modal && !id(panel_home_returned) && idle_ms >= home_s * 1000U &&
@@ -359,9 +359,11 @@ interval:
           id(panel_dimmed) = true;
           id(panel_dim_night) = night;
           id(panel_dim_action) = static_cast<int>(act);
-          // Close Today's pop-ups so the panel wakes to the page, not a stale dialog.
+          // Close page-local pop-ups so the panel wakes to the page, not a stale dialog.
           lv_obj_set_hidden(id(today_cal_popup), true);
           lv_obj_set_hidden(id(today_todo_popup), true);
+          lv_obj_set_hidden(id(rail_search_panel), true);
+          lv_obj_set_hidden(id(rail_train_panel), true);
           const bool act_off = night && (act == 1);
           const bool act_ns = night ? (act == 2) : (act == 1);
           if (act_off) {
@@ -466,6 +468,7 @@ script:
       - script.execute: close_settings
       - script.execute: close_conn_info
       - script.execute: close_light_ctrl
+      - script.execute: close_rad_ctrl
       - lambda: |-
           page_slide::cancel();
           async_image::stop_stream();
@@ -473,7 +476,7 @@ script:
           id(nightstand_manual) = true;
           id(panel_dimmed) = true;
           id(panel_dim_night) = id(panel_night_active);
-          id(panel_dim_action) = 1;
+          id(panel_dim_action) = id(panel_night_active) ? 2 : 1;
           id(panel_screen_off) = false;
           id(nightstand_refresh).execute();
           lv_obj_set_hidden(id(nightstand_scrim), false);
@@ -491,6 +494,7 @@ script:
     then:
       - lambda: |-
           using panel_label::set_text;
+          using panel_label::set_text_color;
           auto t = id(ha_time).now();
           if (t.is_valid()) {
             htc_flip_clock::set_time(t.hour, t.minute, true, false);
@@ -501,7 +505,7 @@ script:
                                                          : str_sprintf("${temp_1_name}  ·  %.1f°", indoor));
           const bool door_open = id(ha_front_door).state;
           set_text(id(ns_door_lbl), door_open ? "Front door  ·  Open" : "Front door  ·  Closed");
-          lv_obj_set_style_text_color(id(ns_door_lbl), lv_color_hex(door_open ? 0xE8877E : 0x6E6963), 0);
+          set_text_color(id(ns_door_lbl), door_open ? 0xE8877E : 0x6E6963);
           set_text(id(ns_out_temp_lbl), id(weather_text));
           set_text(id(ns_out_cond_lbl), id(weather_cond_text));
           set_text(id(ns_weather_icon), id(weather_icon));
@@ -514,12 +518,13 @@ script:
           } else if (c == "lightning" || c == "lightning-rainy") {
             wcol = 0xF5B971;  // storm amber
           }
-          lv_obj_set_style_text_color(id(ns_weather_icon), lv_color_hex(wcol), 0);
+          set_text_color(id(ns_weather_icon), wcol);
 
   - id: open_settings
     then:
       - script.execute: close_conn_info
       - script.execute: close_light_ctrl
+      - script.execute: close_rad_ctrl
       - lambda: |-
           id(settings_open) = true;
           id(panel_bright_dragging) = false;
@@ -610,7 +615,7 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(settings_open);'
+            lambda: 'return id(settings_open) && id(settings_section) >= 2;'
           then:
             - script.execute: settings_refresh
 
@@ -684,6 +689,7 @@ script:
             for (size_t i = 0; i < n; i++) set_chk(btns[i], i == active);
           };
           using panel_label::set_text;
+          using panel_label::set_text_color;
           static std::string fw_line;
           if (fw_line.empty()) fw_line = std::string("Version " ESPHOME_PROJECT_VERSION);
           set_text(id(set_nav_fw), fw_line);
@@ -720,8 +726,8 @@ script:
               lv_obj_t *radios[] = {id(set_theme_r0), id(set_theme_r1), id(set_theme_r2)};
               for (size_t i = 0; i < 3; i++) {
                 set_chk(tiles[i], i == th);
-                lv_label_set_text(radios[i], i == th ? "\uE837" : "\uE836");
-                lv_obj_set_style_text_color(radios[i], lv_color_hex(i == th ? ${ui_accent_ink} : ${ui_muted}), 0);
+                set_text(radios[i], i == th ? "\uE837" : "\uE836");
+                set_text_color(radios[i], i == th ? ${ui_accent_ink} : ${ui_muted});
               }
               const size_t ac = id(ui_accent_select).active_index().value_or(0);
               lv_obj_t *sw[] = {id(set_acc_0), id(set_acc_1), id(set_acc_2), id(set_acc_3), id(set_acc_4)};
@@ -771,11 +777,11 @@ script:
               const float t = id(p4_internal_temp).state;
               if (std::isnan(t)) {
                 set_text(id(set_p4_temp_val), "--.- °C");
-                lv_obj_set_style_text_color(id(set_p4_temp_val), lv_color_hex(${ui_ink}), 0);
+                set_text_color(id(set_p4_temp_val), ${ui_ink});
               } else {
                 set_text(id(set_p4_temp_val), str_sprintf("%.1f °C", t));
                 const uint32_t col = t >= 65.0f ? ${ui_error} : (t >= 55.0f ? ${ui_accent_ink} : ${ui_ink});
-                lv_obj_set_style_text_color(id(set_p4_temp_val), lv_color_hex(col), 0);
+                set_text_color(id(set_p4_temp_val), col);
               }
               const float rssi = id(panel_wifi_rssi).state;
               set_text(id(set_wifi_val), std::isnan(rssi) ? std::string("-- dBm") : str_sprintf("%.0f dBm", rssi));
@@ -806,7 +812,7 @@ script:
               const bool wifi_ok = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
               const int comp_st = wifi_ok ? static_cast<int>(async_http::companion_state()) : 0;
               set_text(id(set_comp_val), comp_st > 0 ? "Online" : (comp_st == 0 ? "Offline" : "Checking"));
-              lv_obj_set_style_text_color(id(set_comp_val), lv_color_hex(comp_st > 0 ? ${ui_success} : (comp_st == 0 ? ${ui_error} : ${ui_muted})), 0);
+              set_text_color(id(set_comp_val), comp_st > 0 ? ${ui_success} : (comp_st == 0 ? ${ui_error} : ${ui_muted}));
               const int32_t lat = async_http::last_latency_ms();
               set_text(id(set_comp_sub), comp_st > 0 && lat >= 0 ? str_sprintf("%d ms", static_cast<int>(lat)) : std::string(""));
 
@@ -815,7 +821,7 @@ script:
               const bool ver_match = comp_ver.empty() || comp_ver == ESPHOME_PROJECT_VERSION;
               set_text(id(set_fw_val), std::string("Version " ESPHOME_PROJECT_VERSION) +
                   (comp_ver.empty() ? std::string("") : ver_match ? std::string(" · companion matches") : " · companion " + comp_ver));
-              lv_obj_set_style_text_color(id(set_fw_val), lv_color_hex(ver_match ? ${ui_ink} : ${ui_error}), 0);
+              set_text_color(id(set_fw_val), ver_match ? ${ui_ink} : ${ui_error});
               set_text(id(set_fw_sub), "ESPHome " ESPHOME_VERSION " · LVGL " + str_sprintf("%d.%d", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR) +
                   " · built " __DATE__ " " __TIME__);
               break;
@@ -902,6 +908,7 @@ script:
   - id: ota_ui_begin
     then:
       - script.stop: ota_ui_error
+      - script.stop: refresh_visible_media
       - script.execute: panel_restore_brightness
       - lambda: |-
           page_slide::cancel();
@@ -966,6 +973,7 @@ script:
     then:
       - script.execute: close_settings
       - script.execute: close_light_ctrl
+      - script.execute: close_rad_ctrl
       - lambda: |-
           id(conn_info_open) = true;
           lv_obj_set_hidden(id(conn_scrim), false);
@@ -983,12 +991,11 @@ script:
   - id: conn_info_check_now
     then:
       - lambda: |-
-          lv_label_set_text(id(conn_comp_sub), "Companion add-on  \u00b7  checking\u2026");
-          lv_obj_set_style_text_color(id(conn_comp_sub), lv_color_hex(${ui_muted}), 0);
+          panel_label::set_text(id(conn_comp_sub), "Companion add-on  \u00b7  checking\u2026");
+          panel_label::set_text_color(id(conn_comp_sub), ${ui_muted});
           if (wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected()) {
             async_http::fetch(async_http::Slot::HEALTH, "${companion_url}/healthz", 256);
           }
-      - script.execute: conn_info_refresh
 
   # Refresh button in the Connections popover: re-check the companion and re-fetch every page's data now,
   # skipping the companion's caches where it has one.
@@ -997,14 +1004,17 @@ script:
     then:
       - lvgl.label.update: {id: conn_refresh_lbl, text: "Refreshing…"}
       - script.execute: conn_info_check_now
-      - lambda: |-
-          if (wifi::global_wifi_component == nullptr || !wifi::global_wifi_component->is_connected()) return;
-          async_http::fetch(async_http::Slot::TODAY, "${companion_url}/api/today?force=true", 16384);
-          async_http::fetch(async_http::Slot::PROXMOX, "${companion_url}/api/homelab?force=true", 6144);
-          id(radar_updated_at) = 0;
-      - script.execute: rail_load
-      - script.execute: cam_load_list
-      - script.execute: refresh_radar_if_stale
+      - if:
+          condition:
+            lambda: 'return wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();'
+          then:
+            - lambda: |-
+                async_http::fetch(async_http::Slot::TODAY, "${companion_url}/api/today?force=true", 16384);
+                async_http::fetch(async_http::Slot::PROXMOX, "${companion_url}/api/homelab?force=true", 6144);
+                id(radar_updated_at) = 0;
+            - script.execute: rail_load
+            - script.execute: cam_load_list
+            - script.execute: refresh_radar_if_stale
       - delay: 2s
       - lvgl.label.update: {id: conn_refresh_lbl, text: "Refresh"}
       - script.execute: conn_info_refresh
@@ -1012,39 +1022,42 @@ script:
   - id: conn_info_refresh
     then:
       - lambda: |-
+          using panel_label::set_bg_color;
+          using panel_label::set_text;
+          using panel_label::set_text_color;
           const bool wifi_ok = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
           const bool ha_ok = wifi_ok && api::global_api_server != nullptr && api::global_api_server->is_connected();
           const int comp_st = wifi_ok ? static_cast<int>(async_http::companion_state()) : 0;
 
           // 1. Wi-Fi details
-          lv_obj_set_style_bg_color(id(conn_wifi_badge), lv_color_hex(wifi_ok ? ${ui_sage} : ${ui_peach_soft}), 0);
-          lv_label_set_text(id(conn_wifi_icon), wifi_ok ? "\uE63E" : "\uE648");
-          lv_obj_set_style_text_color(id(conn_wifi_icon), lv_color_hex(wifi_ok ? ${ui_success} : ${ui_error}), 0);
-          lv_label_set_text(id(conn_wifi_state), wifi_ok ? "Connected" : "Disconnected");
-          lv_obj_set_style_text_color(id(conn_wifi_state), lv_color_hex(wifi_ok ? ${ui_success} : ${ui_error}), 0);
+          set_bg_color(id(conn_wifi_badge), wifi_ok ? ${ui_sage} : ${ui_peach_soft});
+          set_text(id(conn_wifi_icon), wifi_ok ? "\uE63E" : "\uE648");
+          set_text_color(id(conn_wifi_icon), wifi_ok ? ${ui_success} : ${ui_error});
+          set_text(id(conn_wifi_state), wifi_ok ? "Connected" : "Disconnected");
+          set_text_color(id(conn_wifi_state), wifi_ok ? ${ui_success} : ${ui_error});
           if (wifi_ok) {
             const std::string ssid = id(panel_wifi_ssid).state.empty() ? "Wi-Fi" : id(panel_wifi_ssid).state;
             const std::string ip = id(panel_ip_addr).state.empty() ? "Getting IP…" : id(panel_ip_addr).state;
-            lv_label_set_text(id(conn_wifi_detail), (ssid + " \u00b7 " + ip).c_str());
+            set_text(id(conn_wifi_detail), ssid + " \u00b7 " + ip);
             const int rssi = static_cast<int>(wifi::global_wifi_component->wifi_rssi());
             const char *qual = rssi >= -55 ? "Excellent" : (rssi >= -67 ? "Good" : (rssi >= -77 ? "Fair" : "Weak"));
-            lv_label_set_text(id(conn_wifi_signal), str_sprintf("%d dBm \u00b7 %s", rssi, qual).c_str());
+            set_text(id(conn_wifi_signal), str_sprintf("%d dBm \u00b7 %s", rssi, qual));
           } else {
-            lv_label_set_text(id(conn_wifi_detail), "No network connection");
-            lv_label_set_text(id(conn_wifi_signal), "Reconnecting automatically…");
+            set_text(id(conn_wifi_detail), "No network connection");
+            set_text(id(conn_wifi_signal), "Reconnecting automatically…");
           }
 
           // 2. Home Assistant details
-          lv_obj_set_style_bg_color(id(conn_ha_badge), lv_color_hex(ha_ok ? ${ui_sage} : ${ui_peach_soft}), 0);
-          lv_obj_set_style_text_color(id(conn_ha_icon), lv_color_hex(ha_ok ? ${ui_success} : ${ui_error}), 0);
-          lv_label_set_text(id(conn_ha_state), ha_ok ? "Connected" : "Disconnected");
-          lv_obj_set_style_text_color(id(conn_ha_state), lv_color_hex(ha_ok ? ${ui_success} : ${ui_error}), 0);
-          lv_label_set_text(id(conn_ha_detail), ha_ok ? "Native API \u00b7 Encrypted" : "Waiting for Home Assistant");
-          lv_label_set_text(id(conn_ha_sub), ha_ok ? "Entities, sensors & Assist synced" : "Smart-home controls offline");
+          set_bg_color(id(conn_ha_badge), ha_ok ? ${ui_sage} : ${ui_peach_soft});
+          set_text_color(id(conn_ha_icon), ha_ok ? ${ui_success} : ${ui_error});
+          set_text(id(conn_ha_state), ha_ok ? "Connected" : "Disconnected");
+          set_text_color(id(conn_ha_state), ha_ok ? ${ui_success} : ${ui_error});
+          set_text(id(conn_ha_detail), ha_ok ? "Native API \u00b7 Encrypted" : "Waiting for Home Assistant");
+          set_text(id(conn_ha_sub), ha_ok ? "Entities, sensors & Assist synced" : "Smart-home controls offline");
 
           // 3. Companion add-on, shown as a line inside the Home Assistant row
           const uint32_t comp_fg = comp_st > 0 ? ${ui_success} : (comp_st == 0 ? ${ui_error} : ${ui_muted});
-          lv_obj_set_style_text_color(id(conn_comp_sub), lv_color_hex(comp_fg), 0);
+          set_text_color(id(conn_comp_sub), comp_fg);
           std::string comp = "Companion add-on  \u00b7  ";
           if (comp_st > 0) {
             const uint32_t age_s = async_http::last_ok_age_ms() / 1000U;
@@ -1057,4 +1070,4 @@ script:
           } else {
             comp += "checking\u2026";
           }
-          lv_label_set_text(id(conn_comp_sub), comp.c_str());
+          set_text(id(conn_comp_sub), comp);

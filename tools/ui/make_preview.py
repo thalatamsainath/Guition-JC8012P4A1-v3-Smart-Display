@@ -5,23 +5,53 @@
 
 Usage:
     python3 tools/ui/mock_companion.py &      # sample companion data on 127.0.0.1:8088 (needs companion/requirements.txt)
-    python3 tools/ui/make_preview.py /tmp/guition-preview [light|dark] [peach|sage|lavender|sky|amber]
+    python3 tools/ui/make_preview.py /tmp/guition-preview [light|dark] [peach|sage|lavender|sky|amber] [--companion-url URL]
     CPATH=/opt/homebrew/opt/openssl@3/include LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib \
         .venv-esphome/bin/esphome compile /tmp/guition-preview/preview.yaml
     # run .esphome/build/guition-preview/.pioenvs/guition-preview/program for ~25 s;
     # snapshots land in /tmp/guition-preview/.esphome/snapshots/guition-preview/
 Needs Homebrew sdl2 and openssl@3.
 """
-import datetime, os, re, shutil, sys, pathlib
-src = pathlib.Path(__file__).resolve().parents[2] / "esphome"
-out = pathlib.Path(sys.argv[1]); (out/"packages").mkdir(parents=True, exist_ok=True)
+import argparse, datetime, os, pathlib, re, shutil
+
 ACCENTS = ["peach", "sage", "lavender", "sky", "amber"]
-theme_dark = len(sys.argv) > 2 and sys.argv[2] == "dark"
-accent_idx = ACCENTS.index(sys.argv[3]) if len(sys.argv) > 3 else 0
+COPIED_HEADERS = (
+    "music_helpers.h",
+    "theme_palette.h",
+    "rail_stops.h",
+    "panel_label.h",
+    "home_light.h",
+    "net_panel.h",
+    "thread_panel.h",
+    "htc_flip_clock.h",
+    "p4_rtsp_cam.h",
+    "sys_info.h",
+    "weather_icons.h",
+    "today_page.h",
+)
+STUB_HEADERS = ("async_image.h", "async_http.h", "page_slide.h")
+
+parser = argparse.ArgumentParser(description="Generate a headless SDL preview ESPHome config.")
+parser.add_argument("out_dir", type=pathlib.Path, help="Output directory for preview YAML and headers")
+parser.add_argument("theme", nargs="?", choices=("light", "dark"), default="light", help="Preview theme")
+parser.add_argument("accent", nargs="?", choices=ACCENTS, default="peach", help="Preview accent colour")
+parser.add_argument(
+    "--companion-url",
+    default=os.environ.get("COMPANION_URL", "http://127.0.0.1:8088"),  # tools/ui/mock_companion.py
+    help="Companion base URL used for live preview JSON fetches (default: %(default)s)",
+)
+args = parser.parse_args()
+
+src = pathlib.Path(__file__).resolve().parents[2] / "esphome"
+out = args.out_dir
+(out / "packages").mkdir(parents=True, exist_ok=True)
+theme_dark = args.theme == "dark"
+accent_idx = ACCENTS.index(args.accent)
 for pattern in ("page_*.yaml", "overlay_*.yaml"):
-    for f in (src/"packages").glob(pattern):
-        shutil.copy(f, out/"packages"/f.name)
-for f in ("homelab.yaml","home_entities.yaml","music_entities.yaml","music_browser.yaml","rail_board.yaml","camera_live.yaml","today.yaml"): shutil.copy(src/"packages"/f, out/"packages"/f)
+    for f in (src / "packages").glob(pattern):
+        shutil.copy(f, out / "packages" / f.name)
+for f in ("homelab.yaml", "home_entities.yaml", "music_entities.yaml", "music_browser.yaml", "rail_board.yaml", "camera_live.yaml", "today.yaml"):
+    shutil.copy(src / "packages" / f, out / "packages" / f)
 
 # Settings > Thread scripts: no settings_open/coprocessor_update in the preview.
 thr = (src/"packages/thread_settings.yaml").read_text()
@@ -38,8 +68,7 @@ theme = theme.replace("- micro_wake_word.stop:", "- logger.log: wake word off")
 
 main = (src/"guition-hub.yaml").read_text()
 subs = main[main.index("substitutions:"):main.index("esphome:")]
-# Pages that load JSON from the companion (Music browser, Transit, camera list) read it from tools/ui/mock_companion.py.
-subs = re.sub(r"companion_url: !secret \S+", 'companion_url: "http://127.0.0.1:8088"', subs)
+subs = re.sub(r"companion_url: !secret \S+", f'companion_url: "{args.companion_url}"', subs)
 subs = re.sub(r"rtsp_camera_password: !secret \S+", 'rtsp_camera_password: "preview"', subs)
 middle = main[main.index("json:"):main.index("packages:")]
 ontime = main[main.index("    on_time:"):main.index("json:")]
@@ -219,8 +248,7 @@ sample = """
       - lambda: 'id(sp1_duration).publish_state(225); id(sp1_position).publish_state(83);'
       - lvgl.tileview.select: {id: main_tileview, tile_id: tile_music}
       - script.execute: br_load
-      - delay: 3s
-      - delay: 1s
+      - delay: 4s
       - snapshot.take: {id: main_display, filename: "%s_music.bmp"}
       - script.execute: {id: br_select_tab, tab: "songs"}
       - delay: 2s
@@ -421,22 +449,7 @@ esphome:
     - -DLV_USE_COLOR_FILTER=1
     - -DLV_THEME_DEFAULT_TRANSITION_TIME=0
   includes:
-    - music_helpers.h
-    - async_image.h
-    - async_http.h
-    - page_slide.h
-    - theme_palette.h
-    - rail_stops.h
-    - panel_label.h
-    - home_light.h
-    - net_panel.h
-    - thread_panel.h
-    - htc_flip_clock.h
-    - p4_rtsp_cam.h
-    - sys_info.h
-    - weather_icons.h
-    - today_page.h
-  on_boot:
+""" + "".join(f"    - {h}\n" for h in (*COPIED_HEADERS, *STUB_HEADERS)) + f"""  on_boot:
     priority: -100
     then:{sample}
 host:
@@ -506,7 +519,6 @@ packages:
   ui_shell: !include packages/ui_theme_shell.yaml
   thread_settings: !include packages/thread_settings.yaml
 """
-shutil.copy(src/"music_helpers.h", out/"music_helpers.h")
 (out/"images").mkdir(exist_ok=True)
 shutil.copy(src/"images/blank.png", out/"images/blank.png")
 # The real async_image.h downloads with esp_http_client on Core 0; the host build gets a no-op stand-in,
@@ -573,17 +585,8 @@ inline bool take_ready(Slot slot_id, int &out_status, std::string &out_body) {
 }  // namespace async_http
 """)
 (out/"page_slide.h").write_text("#pragma once\nnamespace page_slide { inline bool is_value_suppressed() { return false; } inline void cancel() {} }\n")
-shutil.copy(src/"theme_palette.h", out/"theme_palette.h")
-shutil.copy(src/"rail_stops.h", out/"rail_stops.h")
-shutil.copy(src/"panel_label.h", out/"panel_label.h")
-shutil.copy(src/"home_light.h", out/"home_light.h")
-shutil.copy(src/"net_panel.h", out/"net_panel.h")
-shutil.copy(src/"thread_panel.h", out/"thread_panel.h")
-shutil.copy(src/"htc_flip_clock.h", out/"htc_flip_clock.h")
-shutil.copy(src/"p4_rtsp_cam.h", out/"p4_rtsp_cam.h")
-shutil.copy(src/"sys_info.h", out/"sys_info.h")
-shutil.copy(src/"weather_icons.h", out/"weather_icons.h")
-shutil.copy(src/"today_page.h", out/"today_page.h")
+for header in COPIED_HEADERS:
+    shutil.copy(src / header, out / header)
 # Put the host clock at about 14:24 while the preview runs (compile + run take a few minutes), so live times
 # (rail "Updated", homelab chart axes) match the sample data. A POSIX zone with an offset does that.
 _lead = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=int(os.environ.get("PREVIEW_LEAD_MIN", "3")))

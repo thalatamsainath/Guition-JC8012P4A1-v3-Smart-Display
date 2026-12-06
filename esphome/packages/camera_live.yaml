@@ -47,7 +47,7 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_cameras);'
+            lambda: 'return !id(panel_screen_off) && !id(nightstand_open) && lv_tileview_get_tile_active(id(main_tileview)) == id(tile_cameras);'
           then:
             - script.execute: cam_status
 
@@ -124,11 +124,14 @@ script:
     parameters:
       index: int
     then:
-      - lambda: |-
-          if (index < 0 || index >= id(cam_count) || index == id(cam_index)) return;
-          id(cam_index) = index;
-          id(cam_frames_prev) = 0;
-      - script.execute: cam_start
+      - if:
+          condition:
+            lambda: 'return index >= 0 && index < id(cam_count) && index != id(cam_index);'
+          then:
+            - lambda: |-
+                id(cam_index) = index;
+                id(cam_frames_prev) = 0;
+            - script.execute: cam_start
 
   - id: cam_toggle_live
     then:
@@ -158,6 +161,6 @@ script:
           } else {
             badge = "Connecting"; dot = ${ui_muted}; stream = s.connected ? "Waiting for video" : "Connecting…";
           }
-          if (strcmp(lv_label_get_text(id(cam_badge_l)), badge) != 0) lv_label_set_text(id(cam_badge_l), badge);
-          lv_obj_set_style_bg_color(id(cam_badge_dot), lv_color_hex(dot), 0);
-          if (stream != lv_label_get_text(id(cam_stream_val))) lv_label_set_text(id(cam_stream_val), stream.c_str());
+          panel_label::set_text(id(cam_badge_l), badge);
+          panel_label::set_bg_color(id(cam_badge_dot), dot);
+          panel_label::set_text(id(cam_stream_val), stream);

@@ -28,7 +28,10 @@ script:
     then:
       - lambda: |-
           if (!id(settings_open) || id(settings_section) != 6) return;
+          thread_panel::update();
+          using panel_label::set_bg_color;
           using panel_label::set_text;
+          using panel_label::set_text_color;
           switch (id(thr_view)) {
             case 0: {
               const auto o = thread_panel::overview();
@@ -42,10 +45,10 @@ script:
                 case thread_panel::Overview::BAD: chip_bg = ${ui_peach_soft}; dot = ${ui_error}; break;
                 default: break;
               }
-              lv_obj_set_style_bg_color(id(thr_chip), lv_color_hex(chip_bg), 0);
-              lv_obj_set_style_bg_color(id(thr_chip_dot), lv_color_hex(dot), 0);
+              set_bg_color(id(thr_chip), chip_bg);
+              set_bg_color(id(thr_chip_dot), dot);
               set_text(id(thr_mode_hint), o.mode_hint);
-              lv_obj_set_style_text_color(id(thr_mode_hint), lv_color_hex(o.mode_hint_warn ? ${ui_error} : ${ui_muted}), 0);
+              set_text_color(id(thr_mode_hint), o.mode_hint_warn ? ${ui_error} : ${ui_muted});
               const int m = thread_panel::mode();
               const bool usable = thread_panel::info().built && !thread_panel::left_network();
               lv_obj_t *btns[] = {id(thr_mode_router), id(thr_mode_border), id(thr_mode_off)};
@@ -81,18 +84,18 @@ script:
           using panel_label::set_text;
           if (action == 1) {
             const std::string name = thread_panel::info().name.empty() ? std::string("the network") : thread_panel::info().name;
-            set_text(id(thr_confirm_i), "");
-            set_text(id(thr_confirm_go_i), "");
+            set_text(id(thr_confirm_i), "\uE9BA");
+            set_text(id(thr_confirm_go_i), "\uE9BA");
             set_text(id(thr_confirm_title), "Leave Thread network?");
             set_text(id(thr_confirm_body), "The panel forgets " + name + " and stops routing. Devices that use it as "
                      "their parent move to another router. It rejoins from the configured dataset on the next restart.");
             set_text(id(thr_confirm_go_l), "Leave");
           } else {
-            set_text(id(thr_confirm_i), "");
-            set_text(id(thr_confirm_go_i), "");
+            set_text(id(thr_confirm_i), "\uE8D7");
+            set_text(id(thr_confirm_go_i), "\uE8D7");
             set_text(id(thr_confirm_title), "Reinstall C6 firmware?");
             set_text(id(thr_confirm_body), "Writes the Thread radio firmware built into this panel to the ESP32-C6. "
-                     "Wi-Fi and Thread drop for about 15 seconds while the C6 restarts.");
+                     "Wi-Fi and Thread drop for about 15 seconds while the C6 updates and the panel restarts.");
             set_text(id(thr_confirm_go_l), "Install");
           }
           lv_obj_set_hidden(id(thr_confirm), false);
@@ -107,7 +110,9 @@ script:
       - lambda: |-
           lv_obj_set_hidden(id(thr_confirm), true);
           if (id(thr_confirm_action) == 1) {
-            thread_panel::leave();
+            if (!thread_panel::leave()) {
+              ESP_LOGW("thread_panel", "Could not leave the Thread network");
+            }
           } else if (id(thr_confirm_action) == 2) {
             ESP_LOGI("thread_panel", "Installing the embedded C6 co-processor image (from Settings)");
             id(coprocessor_update).perform(true);

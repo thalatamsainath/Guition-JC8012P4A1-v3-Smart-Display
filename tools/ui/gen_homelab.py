@@ -12,17 +12,14 @@ Layout (content area 1224 x 682 at screen 28,90):
       Kubernetes checklist (nodes, pods, Longhorn, backups, alerts) | AdGuard Home (2 x 2) | Network
 Data: the companion's /api/homelab (pve_load / pve_apply in homelab.yaml) plus HA plug power entities.
 """
-from _common import generated, ind, write_files
+from _common import MI, PLAIN, generated, ind, write_files
 
-MI = "font_material_icons"
 TILE_W, GAP = 400, 12
 COL_X = [0, TILE_W + GAP, 2 * (TILE_W + GAP)]
 ROW1_Y, ROW1_H = 102, 282
 ROW2_Y, ROW2_H = 398, 284
 N_BARS = 24
 SERVICES = [("pve", "Proxmox"), ("k8s", "Kubernetes"), ("nas", "NAS"), ("dns", "DNS"), ("net", "Internet")]
-
-PLAIN = "bg_opa: TRANSP\nborder_width: 0\npad_all: 0\nclickable: false\nscrollable: false"
 
 
 def card(x, y, h, body):
@@ -44,7 +41,7 @@ def card(x, y, h, body):
 
 
 def header(icon, key, title, sub_id, sub):
-    """Icon badge + title + one caption line (with an optional status dot before it)."""
+    """Icon badge + title + one caption line."""
     return f"""\
 - obj:
     id: hl_{key}_badge

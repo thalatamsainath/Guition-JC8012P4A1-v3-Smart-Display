@@ -98,9 +98,7 @@ def row(i: int) -> str:
 
 
 ACTIVE_ENTITY = (
-    "!lambda 'static const char *E[] = {"
-    + ", ".join(f'"${{music_speaker_{i}_entity}}"' for i in range(1, SPEAKERS + 1))
-    + f"}}; return std::string(E[std::clamp(id(active_speaker), 0, {SPEAKERS - 1})]);'"
+    f"!lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, {SPEAKERS - 1})]);'"
 )
 
 

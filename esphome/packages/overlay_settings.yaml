@@ -96,7 +96,7 @@ obj:
                 flex_flow: COLUMN
                 pad_row: 6
               widgets:
-                - button:
+                - button: &set_nav_btn
                     id: set_nav_0
                     styles: style_nav_btn
                     width: 100%
@@ -109,72 +109,48 @@ obj:
                       - label: { id: set_nav_i0, text: "\uE518", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                       - label: { id: set_nav_l0, text: "Display", text_font: font_md, align: LEFT_MID, x: 40 }
                 - button:
+                    <<: *set_nav_btn
                     id: set_nav_1
-                    styles: style_nav_btn
-                    width: 100%
-                    height: 56
-                    checked: { styles: style_nav_btn_active }
-                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
                     on_click:
                       - script.execute: { id: settings_show_section, idx: 1 }
                     widgets:
                       - label: { id: set_nav_i1, text: "\uE40A", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                       - label: { id: set_nav_l1, text: "Appearance", text_font: font_md, align: LEFT_MID, x: 40 }
                 - button:
+                    <<: *set_nav_btn
                     id: set_nav_2
-                    styles: style_nav_btn
-                    width: 100%
-                    height: 56
-                    checked: { styles: style_nav_btn_active }
-                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
                     on_click:
                       - script.execute: { id: settings_show_section, idx: 2 }
                     widgets:
                       - label: { id: set_nav_i2, text: "\uE050", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                       - label: { id: set_nav_l2, text: "Audio & cam", text_font: font_md, align: LEFT_MID, x: 40 }
                 - button:
+                    <<: *set_nav_btn
                     id: set_nav_5
-                    styles: style_nav_btn
-                    width: 100%
-                    height: 56
-                    checked: { styles: style_nav_btn_active }
-                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
                     on_click:
                       - script.execute: { id: settings_show_section, idx: 5 }
                     widgets:
                       - label: { id: set_nav_i5, text: "\uE63E", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                       - label: { id: set_nav_l5, text: "Network", text_font: font_md, align: LEFT_MID, x: 40 }
                 - button:
+                    <<: *set_nav_btn
                     id: set_nav_6
-                    styles: style_nav_btn
-                    width: 100%
-                    height: 56
-                    checked: { styles: style_nav_btn_active }
-                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
                     on_click:
                       - script.execute: { id: settings_show_section, idx: 6 }
                     widgets:
-                      - label: { id: set_nav_i6, text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                      - label: { id: set_nav_i6, text: "\uE9F4", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                       - label: { id: set_nav_l6, text: "Thread", text_font: font_md, align: LEFT_MID, x: 40 }
                 - button:
+                    <<: *set_nav_btn
                     id: set_nav_3
-                    styles: style_nav_btn
-                    width: 100%
-                    height: 56
-                    checked: { styles: style_nav_btn_active }
-                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
                     on_click:
                       - script.execute: { id: settings_show_section, idx: 3 }
                     widgets:
                       - label: { id: set_nav_i3, text: "\uE88E", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                       - label: { id: set_nav_l3, text: "System", text_font: font_md, align: LEFT_MID, x: 40 }
                 - button:
+                    <<: *set_nav_btn
                     id: set_nav_4
-                    styles: style_nav_btn
-                    width: 100%
-                    height: 56
-                    checked: { styles: style_nav_btn_active }
-                    pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
                     on_click:
                       - script.execute: { id: settings_show_section, idx: 4 }
                     widgets:
@@ -658,7 +634,7 @@ obj:
                           scrollable: false
                           layout: { type: FLEX, flex_flow: ROW, flex_align_main: SPACE_EVENLY, flex_align_cross: CENTER, flex_align_track: CENTER }
                           widgets:
-                            - button:
+                            - button: &set_acc_btn
                                 id: set_acc_0
                                 width: 64
                                 height: 64
@@ -674,60 +650,36 @@ obj:
                                 widgets:
                                   - label: { id: set_acc_c0, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
                             - button:
+                                <<: *set_acc_btn
                                 id: set_acc_1
-                                width: 64
-                                height: 64
-                                radius: 32
                                 bg_color: 0xB3D1AF
-                                outline_width: 3
-                                outline_pad: 4
-                                outline_opa: TRANSP
-                                outline_color: ${ui_ink}
                                 checked: { bg_color: 0xB3D1AF, outline_opa: COVER }
                                 on_click:
                                   - select.set_index: { id: ui_accent_select, index: 1 }
                                 widgets:
                                   - label: { id: set_acc_c1, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
                             - button:
+                                <<: *set_acc_btn
                                 id: set_acc_2
-                                width: 64
-                                height: 64
-                                radius: 32
                                 bg_color: 0xC8BFEB
-                                outline_width: 3
-                                outline_pad: 4
-                                outline_opa: TRANSP
-                                outline_color: ${ui_ink}
                                 checked: { bg_color: 0xC8BFEB, outline_opa: COVER }
                                 on_click:
                                   - select.set_index: { id: ui_accent_select, index: 2 }
                                 widgets:
                                   - label: { id: set_acc_c2, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
                             - button:
+                                <<: *set_acc_btn
                                 id: set_acc_3
-                                width: 64
-                                height: 64
-                                radius: 32
                                 bg_color: 0xA9CBF0
-                                outline_width: 3
-                                outline_pad: 4
-                                outline_opa: TRANSP
-                                outline_color: ${ui_ink}
                                 checked: { bg_color: 0xA9CBF0, outline_opa: COVER }
                                 on_click:
                                   - select.set_index: { id: ui_accent_select, index: 3 }
                                 widgets:
                                   - label: { id: set_acc_c3, text: "\uE5CA", text_font: font_material_icons, text_color: 0x2A2625, align: CENTER, hidden: true }
                             - button:
+                                <<: *set_acc_btn
                                 id: set_acc_4
-                                width: 64
-                                height: 64
-                                radius: 32
                                 bg_color: 0xF5CE8D
-                                outline_width: 3
-                                outline_pad: 4
-                                outline_opa: TRANSP
-                                outline_color: ${ui_ink}
                                 checked: { bg_color: 0xF5CE8D, outline_opa: COVER }
                                 on_click:
                                   - select.set_index: { id: ui_accent_select, index: 4 }
@@ -885,7 +837,7 @@ obj:
                     scrollable: false
                     layout: { type: FLEX, flex_flow: ROW, pad_column: 16 }
                     widgets:
-                      - obj:
+                      - obj: &set_metric_card
                           styles: style_set_card
                           width: 182
                           height: 100%
@@ -898,36 +850,21 @@ obj:
                             - label: { id: set_p4_temp_val, text: "--.- °C", text_font: font_lg, align: LEFT_MID, y: 4 }
                             - label: { text: "ESP32-P4 die", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT }
                       - obj:
-                          styles: style_set_card
-                          width: 182
-                          height: 100%
-                          pad_left: 20
-                          pad_right: 20
-                          scrollable: false
+                          <<: *set_metric_card
                           widgets:
                             - label: { text: "Wi-Fi", text_font: font_caption, text_color: "${ui_muted}" }
                             - label: { text: "\uE63E", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
                             - label: { id: set_wifi_val, text: "-- dBm", text_font: font_lg, align: LEFT_MID, y: 4 }
                             - label: { id: set_wifi_ip, text: "--", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT, width: 142, height: 20, long_mode: DOT }
                       - obj:
-                          styles: style_set_card
-                          width: 182
-                          height: 100%
-                          pad_left: 20
-                          pad_right: 20
-                          scrollable: false
+                          <<: *set_metric_card
                           widgets:
                             - label: { text: "Uptime", text_font: font_caption, text_color: "${ui_muted}" }
                             - label: { text: "\uE8B5", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
                             - label: { id: set_uptime_val, text: "--", text_font: font_lg, align: LEFT_MID, y: 4 }
                             - label: { id: set_reset_val, text: "Reset: --", text_font: font_caption, text_color: "${ui_muted}", align: BOTTOM_LEFT, width: 142, height: 20, long_mode: DOT }
                       - obj:
-                          styles: style_set_card
-                          width: 182
-                          height: 100%
-                          pad_left: 20
-                          pad_right: 20
-                          scrollable: false
+                          <<: *set_metric_card
                           widgets:
                             - label: { text: "Companion", text_font: font_caption, text_color: "${ui_muted}" }
                             - label: { text: "\uE875", text_font: font_material_icons, text_color: "${ui_muted}", align: TOP_RIGHT }
@@ -1166,7 +1103,7 @@ obj:
                                 clickable: false
                                 scrollable: false
                                 widgets:
-                                  - label: { text: "", text_font: font_icons_lg, align: CENTER }
+                                  - label: { text: "\uE9F4", text_font: font_icons_lg, align: CENTER }
                             - label: { text: "Thread network", text_font: font_sm, text_color: "${ui_muted}", x: 104, y: -4 }
                             - label: { id: thr_hero_name, text: "--", text_font: font_lg, x: 104, y: 20, width: 400, height: 44, long_mode: DOT }
                             - label: { id: thr_hero_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", x: 104, y: 66, width: 600, height: 24, long_mode: DOT }
@@ -1218,7 +1155,7 @@ obj:
                                         - lambda: 'thread_panel::request_mode(thread_panel::MODE_OFF);'
                                         - script.execute: thr_refresh
                                       widgets:
-                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "\uE8AC", text_font: font_material_icons }
                                         - label: { text: "Off", text_font: font_sm }
                                   - button:
                                       id: thr_mode_router
@@ -1231,7 +1168,7 @@ obj:
                                         - lambda: 'thread_panel::request_mode(thread_panel::MODE_ROUTER);'
                                         - script.execute: thr_refresh
                                       widgets:
-                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "\uEBBA", text_font: font_material_icons }
                                         - label: { text: "Router", text_font: font_sm }
                                   - button:
                                       id: thr_mode_border
@@ -1244,7 +1181,7 @@ obj:
                                         - lambda: 'thread_panel::request_mode(thread_panel::MODE_BORDER);'
                                         - script.execute: thr_refresh
                                       widgets:
-                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "\uE328", text_font: font_material_icons }
                                         - label: { text: "Border router", text_font: font_sm }
                       - obj:
                           styles: style_set_card
@@ -1257,7 +1194,7 @@ obj:
                           scrollable: false
                           layout: { type: FLEX, flex_flow: COLUMN, pad_row: 0 }
                           widgets:
-                            - button:
+                            - button: &set_drill_row
                                 width: 100%
                                 height: 80
                                 bg_opa: TRANSP
@@ -1268,42 +1205,30 @@ obj:
                                 on_click:
                                   - script.execute: { id: thr_show_view, view: 1 }
                                 widgets:
-                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "\uE335", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                                   - label: { text: "Neighbours", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
                                   - label: { id: thr_ov_nb_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
-                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                                  - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
                             - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
                             - button:
-                                width: 100%
-                                height: 80
-                                bg_opa: TRANSP
-                                radius: 20
-                                pad_left: 12
-                                pad_right: 12
-                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                <<: *set_drill_row
                                 on_click:
                                   - script.execute: { id: thr_show_view, view: 2 }
                                 widgets:
-                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "\uEB2F", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                                   - label: { text: "Network details", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
                                   - label: { id: thr_ov_det_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
-                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                                  - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
                             - obj: { width: 100%, height: 1, bg_color: "${ui_hairline}", bg_opa: COVER, clickable: false }
                             - button:
-                                width: 100%
-                                height: 80
-                                bg_opa: TRANSP
-                                radius: 20
-                                pad_left: 12
-                                pad_right: 12
-                                pressed: { bg_color: "${ui_pressed}", bg_opa: COVER }
+                                <<: *set_drill_row
                                 on_click:
                                   - script.execute: { id: thr_show_view, view: 2 }
                                 widgets:
-                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
+                                  - label: { text: "\uE322", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID }
                                   - label: { text: "Radio", text_font: font_md, align: LEFT_MID, x: 42, y: -12 }
                                   - label: { id: thr_ov_radio_sub, text: "", text_font: font_sm, text_color: "${ui_muted}", align: LEFT_MID, x: 42, y: 14, width: 600, height: 24, long_mode: DOT }
-                                  - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
+                                  - label: { text: "\uE5CC", text_font: font_material_icons, text_color: "${ui_muted}", align: RIGHT_MID }
 
                 # ---------- Neighbours ----------
                 - obj:
@@ -1321,7 +1246,7 @@ obj:
                           bg_opa: TRANSP
                           scrollable: false
                           widgets:
-                            - button:
+                            - button: &set_back_btn
                                 align: LEFT_MID
                                 width: 52
                                 height: 52
@@ -1331,7 +1256,7 @@ obj:
                                 on_click:
                                   - script.execute: { id: thr_show_view, view: 0 }
                                 widgets:
-                                  - label: { text: "", text_font: font_material_icons, align: CENTER }
+                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
                             - label: { text: "Neighbours", text_font: font_lg, align: LEFT_MID, x: 68 }
                             - button:
                                 styles: style_prominent_btn
@@ -1346,7 +1271,7 @@ obj:
                                   - lambda: 'thread_panel::update();'
                                   - script.execute: thr_refresh
                                 widgets:
-                                  - label: { text: "", text_font: font_material_icons }
+                                  - label: { text: "\uE5D5", text_font: font_material_icons }
                                   - label: { text: "Refresh", text_font: font_md }
                       - label: { id: thr_nb_count, text: "", text_font: font_caption, text_color: "${ui_muted}", pad_left: 8 }
                       - obj:
@@ -1378,16 +1303,7 @@ obj:
                           scrollable: false
                           widgets:
                             - button:
-                                align: LEFT_MID
-                                width: 52
-                                height: 52
-                                radius: 26
-                                bg_color: ${ui_inset}
-                                pressed: { bg_color: "${ui_pressed}" }
-                                on_click:
-                                  - script.execute: { id: thr_show_view, view: 0 }
-                                widgets:
-                                  - label: { text: "", text_font: font_material_icons, align: CENTER }
+                                <<: *set_back_btn
                             - label: { text: "Network details", text_font: font_lg, align: LEFT_MID, x: 68 }
                       - obj:
                           width: 100%
@@ -1433,7 +1349,7 @@ obj:
                                       on_click:
                                         - script.execute: { id: thr_confirm_open, action: 2 }
                                       widgets:
-                                        - label: { text: "", text_font: font_material_icons }
+                                        - label: { text: "\uE8D7", text_font: font_material_icons }
                                         - label: { text: "Reinstall C6 firmware", text_font: font_sm }
                                   - button:
                                       id: thr_leave_btn
@@ -1447,7 +1363,7 @@ obj:
                                       on_click:
                                         - script.execute: { id: thr_confirm_open, action: 1 }
                                       widgets:
-                                        - label: { text: "", text_font: font_material_icons, text_color: "${ui_error}" }
+                                        - label: { text: "\uE9BA", text_font: font_material_icons, text_color: "${ui_error}" }
                                         - label: { text: "Leave network", text_font: font_sm, text_color: "${ui_error}" }
                       - obj:
                           width: 100%
@@ -1456,7 +1372,7 @@ obj:
                           clickable: false
                           scrollable: false
                           widgets:
-                            - label: { text: "", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID, x: 8 }
+                            - label: { text: "\uE73C", text_font: font_material_icons, text_color: "${ui_muted}", align: LEFT_MID, x: 8 }
                             - label: { text: "Network credentials come from the Thread dataset in secrets.yaml (thread_tlv)", text_font: font_caption, text_color: "${ui_muted}", align: LEFT_MID, x: 44, width: 720, long_mode: DOT }
 
                 # ---------- Confirm sheet (Leave network / Reinstall C6 firmware) ----------
@@ -1464,8 +1380,8 @@ obj:
                     id: thr_confirm
                     width: 100%
                     height: 100%
-                    bg_color: ${ui_card}
-                    bg_opa: 80%
+                    bg_color: ${ui_scrim}
+                    bg_opa: 50%
                     hidden: true
                     scrollable: false
                     on_click:
@@ -1501,7 +1417,7 @@ obj:
                                       clickable: false
                                       scrollable: false
                                       widgets:
-                                        - label: { id: thr_confirm_i, text: "", text_font: font_material_icons, text_color: "${ui_error}", align: CENTER }
+                                        - label: { id: thr_confirm_i, text: "\uE9BA", text_font: font_material_icons, text_color: "${ui_error}", align: CENTER }
                                   - label: { id: thr_confirm_title, text: "", text_font: font_md, align: LEFT_MID, x: 62 }
                             - label: { id: thr_confirm_body, text: "", text_font: font_sm, text_color: "${ui_muted}", width: 100%, long_mode: WRAP }
                             - obj:
@@ -1531,13 +1447,13 @@ obj:
                                       pad_left: 22
                                       pad_right: 24
                                       bg_color: ${ui_error}
-                                      pressed: { bg_color: "${ui_accent_ink}" }
+                                      pressed: { bg_color: "${ui_error}" }
                                       layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
                                       on_click:
                                         - script.execute: thr_confirm_go
                                       widgets:
-                                        - label: { id: thr_confirm_go_i, text: "", text_font: font_material_icons, text_color: "${ui_on_dark}" }
-                                        - label: { id: thr_confirm_go_l, text: "Leave", text_font: font_sm, text_color: "${ui_on_dark}" }
+                                        - label: { id: thr_confirm_go_i, text: "\uE9BA", text_font: font_material_icons, text_color: "${ui_card}" }
+                                        - label: { id: thr_confirm_go_l, text: "Leave", text_font: font_sm, text_color: "${ui_card}" }
 
           # ================= 5. NETWORK =================
           # Listed between Sound & voice and System. Four views (net_show_view): 0 overview, 1 Wi-Fi,
@@ -1681,16 +1597,9 @@ obj:
                           scrollable: false
                           widgets:
                             - button:
-                                align: LEFT_MID
-                                width: 52
-                                height: 52
-                                radius: 26
-                                bg_color: ${ui_inset}
-                                pressed: { bg_color: "${ui_pressed}" }
+                                <<: *set_back_btn
                                 on_click:
                                   - script.execute: { id: net_show_view, view: 0 }
-                                widgets:
-                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
                             - label: { text: "Wi-Fi", text_font: font_lg, align: LEFT_MID, x: 68 }
                             - button:
                                 styles: style_prominent_btn
@@ -1762,16 +1671,9 @@ obj:
                           scrollable: false
                           widgets:
                             - button:
-                                align: LEFT_MID
-                                width: 52
-                                height: 52
-                                radius: 26
-                                bg_color: ${ui_inset}
-                                pressed: { bg_color: "${ui_pressed}" }
+                                <<: *set_back_btn
                                 on_click:
                                   - script.execute: { id: net_show_view, view: 0 }
-                                widgets:
-                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
                             - label: { text: "Bluetooth", text_font: font_lg, align: LEFT_MID, x: 68 }
                             - button:
                                 styles: style_prominent_btn
@@ -1859,16 +1761,9 @@ obj:
                           scrollable: false
                           widgets:
                             - button:
-                                align: LEFT_MID
-                                width: 52
-                                height: 52
-                                radius: 26
-                                bg_color: ${ui_inset}
-                                pressed: { bg_color: "${ui_pressed}" }
+                                <<: *set_back_btn
                                 on_click:
                                   - script.execute: { id: net_show_view, view: 0 }
-                                widgets:
-                                  - label: { text: "\uE5C4", text_font: font_material_icons, align: CENTER }
                             - label: { text: "Network details", text_font: font_lg, align: LEFT_MID, x: 68 }
                       - obj:
                           width: 100%

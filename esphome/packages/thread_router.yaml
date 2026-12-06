@@ -49,15 +49,14 @@ select:
     optimistic: true
     restore_value: true
     on_value:
-      - lambda: |-
-          id(openthread_id).set_border_routing(x == "Border router");
+      - lambda: 'thread_panel::on_select_changed(id(thread_mode));'
 
-# Settings > Thread: keeps the stack in line with Thread Mode (Off turns the Thread interface off) and refreshes
-# the data the page shows.
+# Settings > Thread: keeps the stack in line with Thread Mode (Off turns the Thread interface off) and reconciles
+# the router/border-router state on a light tick (Settings refreshes its UI separately in thread_settings.yaml).
 interval:
   - interval: 1s
     then:
-      - lambda: 'thread_panel::tick(id(thread_mode));'
+      - lambda: 'thread_panel::reconcile_tick(id(thread_mode));'
 
 text_sensor:
   - platform: openthread_info

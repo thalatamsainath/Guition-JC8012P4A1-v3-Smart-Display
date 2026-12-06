@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Sainath Thalatam
 # SPDX-License-Identifier: Apache-2.0
 
-"""Generate esphome/packages/page_1_home.yaml and home_entities.yaml.
+"""Generate esphome/packages/page_1_home.yaml, home_entities.yaml, and overlay_radiators.yaml.
 
 Usage: python3 tools/ui/gen_home.py esphome/packages
 
@@ -13,10 +13,10 @@ Layout (content area 1224 x 682 at screen 28,90):
   * Right column: combi boiler (hallway thermostat) and the Rooms temperature list.
 Entity IDs live in the substitutions at the top of guition-hub.yaml.
 """
-from _common import generated, id_array, ind, round_btn, write_files
+from _common import MI, generated, id_array, ind, round_btn, write_files
 
 BTN_W, BTN_H, BTN_GAP, CARD_PAD = 169, 106, 10, 18
-MI, MS = "font_material_icons", "font_ms_tile"   # classic Material Icons / Material Symbols (lamp, TV)
+MS = "font_ms_tile"   # Material Symbols (lamp, TV) alongside _common.MI
 
 # index: (icon, font, kind). kind: dim = dimmable light (long press opens the light popover),
 # switch = on/off light switch, script = stateless script button.
@@ -43,14 +43,14 @@ def card_w(n):
     return n * BTN_W + (n - 1) * BTN_GAP + 2 * CARD_PAD
 
 
-# Room cards: (key, title, x, y, height, device indexes, presence id or None)
+# Room cards: (title, x, y, height, device indexes, presence id or None)
 ROOMS = [
-    ("living", "Living room", 0, 106, 183, [1, 10], "living"),
-    ("guest", "Guest room", card_w(2) + 14, 106, 183, [2, 3], None),
-    ("master", "Master Bedroom", 0, 303, 182, [4, 5, 6], "bed"),
-    ("kitchen", "Kitchen", card_w(3) + 14, 303, 182, [7], None),
-    ("bath", "Bathroom", 0, 499, 183, [8], None),
-    ("shower", "Shower", card_w(1) + 14, 499, 183, [9], None),
+    ("Living room", 0, 106, 183, [1, 10], "living"),
+    ("Guest room", card_w(2) + 14, 106, 183, [2, 3], None),
+    ("Master Bedroom", 0, 303, 182, [4, 5, 6], "bed"),
+    ("Kitchen", card_w(3) + 14, 303, 182, [7], None),
+    ("Bathroom", 0, 499, 183, [8], None),
+    ("Shower", card_w(1) + 14, 499, 183, [9], None),
 ]
 LEFT_W = card_w(2) * 2 + 14                      # 784: every row of cards adds up to this
 assert card_w(3) + 14 + card_w(1) == LEFT_W
@@ -183,7 +183,7 @@ def presence(pid):
 """
 
 
-def room_card(key, title, x, y, h, devs, pres):
+def room_card(title, x, y, h, devs, pres):
     w = card_w(len(devs))
     buttons = "".join(ind(device_button(i), 8) for i in devs)
     pres_block = ind(presence(pres), 4) if pres else ""
@@ -688,13 +688,16 @@ def rad_target_sensor(n):
 
 RAD_N = range(1, 6)
 RAD_ENTITIES = ", ".join(f'"${{rad_{n}_entity}}"' for n in RAD_N)
-RAD_NAMES = ", ".join(f'"{t}"' for (_, t, _) in TEMP_ROWS)
-RAD_ARR = lambda pre, suf: ", ".join(f"id({pre}{n}{suf})" for n in RAD_N)
 RAD_SCRIPTS = f"""\
   # Radiators popover: all five TRVs at once. Target changes are optimistic, HA confirms afterwards.
   - id: open_rad_ctrl
     then:
-      - lambda: 'id(rad_ctrl_open) = true;'
+      - script.execute: close_settings
+      - script.execute: close_conn_info
+      - script.execute: close_light_ctrl
+      - lambda: |-
+          page_slide::cancel();
+          id(rad_ctrl_open) = true;
       - script.execute: rad_ctrl_sync
       - lambda: 'lv_obj_set_hidden(id(rad_ctrl_scrim), false);'
 
@@ -707,13 +710,13 @@ RAD_SCRIPTS = f"""\
   - id: rad_ctrl_sync
     then:
       - lambda: |-
-          const text_sensor::TextSensor *modes[] = {{{RAD_ARR("ha_rad_", "_mode")}}};
-          const text_sensor::TextSensor *acts[] = {{{RAD_ARR("ha_rad_", "_action")}}};
-          const sensor::Sensor *rooms[] = {{{RAD_ARR("ha_temp_", "")}}};
-          lv_obj_t *sts[] = {{{RAD_ARR("rad_st_", "")}}};
-          lv_obj_t *flames[] = {{{RAD_ARR("rad_fl_", "")}}};
-          lv_obj_t *pws[] = {{{RAD_ARR("rad_pw_", "")}}};
-          lv_obj_t *vals[] = {{{RAD_ARR("rad_val_", "")}}};
+          const text_sensor::TextSensor *modes[] = {id_array("ha_rad_", "_mode", RAD_N)};
+          const text_sensor::TextSensor *acts[] = {id_array("ha_rad_", "_action", RAD_N)};
+          const sensor::Sensor *rooms[] = {id_array("ha_temp_", "", RAD_N)};
+          lv_obj_t *sts[] = {id_array("rad_st_", "", RAD_N)};
+          lv_obj_t *flames[] = {id_array("rad_fl_", "", RAD_N)};
+          lv_obj_t *pws[] = {id_array("rad_pw_", "", RAD_N)};
+          lv_obj_t *vals[] = {id_array("rad_val_", "", RAD_N)};
           int heating_n = 0;
           for (int i = 0; i < 5; i++) {{
             const std::string &mode = modes[i]->state;
@@ -768,7 +771,7 @@ RAD_SCRIPTS = f"""\
           data:
             entity_id: !lambda 'return std::string(id(rad_entities)[n]);'
             hvac_mode: !lambda |-
-              const text_sensor::TextSensor *modes[] = {{{RAD_ARR("ha_rad_", "_mode")}}};
+              const text_sensor::TextSensor *modes[] = {id_array("ha_rad_", "_mode", RAD_N)};
               return modes[n]->state == "off" ? std::string("heat") : std::string("off");
 """
 
@@ -934,12 +937,9 @@ obj:
                       - label: {{ text: "\\uE5CD", text_font: font_material_icons, text_color: "${{ui_muted}}", align: CENTER }}
 {"".join(ind(rad_row(n, t), 10) for (n, t, _) in TEMP_ROWS)}"""
 
-DIM_ARR = lambda pre, suf: ", ".join(f"id({pre}{i}{suf})" for i in DIMMABLE)
 LIGHT_ENTITIES = ", ".join(f'"${{light_{i}_entity}}"' for i in DIMMABLE)
-LIGHT_TITLES = ", ".join(f'"{room} · ${{light_{i}_name}}"' for (_, room, _, _, _, devs, _) in ROOMS for i in devs if i in DIMMABLE)
-assert LIGHT_TITLES.count("·") == N_DIM
-# Titles must follow the index order 1..N_DIM, which ROOMS does not; build them by index instead.
-_room_of = {i: room for (_, room, _, _, _, devs, _) in ROOMS for i in devs}
+_room_of = {i: room for (room, _, _, _, devs, _) in ROOMS for i in devs}
+assert set(DIMMABLE) <= set(_room_of)
 LIGHT_TITLES = ", ".join(f'"{_room_of[i]}  ·  ${{light_{i}_name}}"' for i in DIMMABLE)
 IN_RANGE = f"id(light_ctrl_idx) >= 1 && id(light_ctrl_idx) <= {N_DIM}"
 
@@ -1021,6 +1021,7 @@ script:
     then:
       - script.execute: close_settings
       - script.execute: close_conn_info
+      - script.execute: close_rad_ctrl
       - lambda: |-
           if (idx < 1 || idx > {N_DIM}) return;
           page_slide::cancel();
@@ -1028,7 +1029,7 @@ script:
           for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {{
             if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) lv_indev_wait_release(indev);
           }}
-          lv_obj_t *btns[{N_DIM}] = {{{DIM_ARR("btn_light_", "")}}};
+          lv_obj_t *btns[{N_DIM}] = {id_array("btn_light_", "", DIMMABLE)};
           lv_obj_remove_state(btns[idx - 1], LV_STATE_PRESSED);
           id(light_ctrl_idx) = idx;
           id(light_ctrl_open) = true;
@@ -1246,8 +1247,7 @@ script:
           // Cleaning: the button sends it home; otherwise it starts a clean.
           panel_label::set_text(id(vacuum_btn_icon), x == "cleaning" ? "\\uE88A" : "\\uE037");
 
-  # 7-day energy bars. sensor.guition_energy_week = "YYYY-MM-DD=kWh,..." for the last 7 days (template sensor, homeassistant/guition_energy.yaml);
-  # today's bar uses the live meter value when it is higher.
+  # 7-day energy bars. sensor.guition_energy_week = "YYYY-MM-DD=kWh,..." for the last 7 days (template sensor, homeassistant/guition_energy.yaml).
   - id: refresh_energy
     then:
       - lambda: |-

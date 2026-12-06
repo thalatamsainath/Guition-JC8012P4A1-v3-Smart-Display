@@ -91,7 +91,7 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_homelab);'
+            lambda: 'return !id(panel_screen_off) && !id(nightstand_open) && lv_tileview_get_tile_active(id(main_tileview)) == id(tile_homelab);'
           then:
             - script.execute: pve_load
 
@@ -141,7 +141,7 @@ script:
             set(id(hl_banner_title), "Can't reach the companion");
             set(id(hl_banner_sub), status <= 0 ? std::string("No reply from ${companion_url}") : str_sprintf("Companion error (%d)", status));
             badge(id(hl_banner_badge), id(hl_banner_icon), -1);
-            lv_label_set_text(id(hl_banner_icon), "");
+            lv_label_set_text(id(hl_banner_icon), "\uE002");
             for (auto *d : {id(hl_dot_pve), id(hl_dot_k8s), id(hl_dot_nas), id(hl_dot_dns), id(hl_dot_net)}) dot(d, 0);
             return;
           }
@@ -333,7 +333,7 @@ script:
           if (issues.empty()) {
             set(id(hl_banner_title), "All systems normal");
             set(id(hl_banner_sub), id(hl_nas_awake) ? "Everything is healthy" : "Everything is healthy  ·  NAS sleeping");
-            lv_label_set_text(id(hl_banner_icon), "");
+            lv_label_set_text(id(hl_banner_icon), "\uE5CA");
             badge(id(hl_banner_badge), id(hl_banner_icon), 1);
           } else {
             set(id(hl_banner_title), issues.size() == 1 ? std::string("1 thing needs a look")
@@ -342,7 +342,7 @@ script:
             for (size_t i = 1; i < issues.size(); i++) sub += "  ·  " + issues[i];
             if (issues.size() == 1) sub += "  ·  everything else is healthy";
             set(id(hl_banner_sub), sub);
-            lv_label_set_text(id(hl_banner_icon), "");
+            lv_label_set_text(id(hl_banner_icon), "\uE002");
             const bool hard = st_pve == -1 || st_k8s == -1 || st_nas == -1 || st_dns == -1 || st_net == -1;
             badge(id(hl_banner_badge), id(hl_banner_icon), hard ? -1 : -2);
           }
@@ -382,22 +382,27 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return !id(hl_nas_awake);'
+            lambda: 'return id(hl_nas_known);'
           then:
-            - homeassistant.action:
-                action: rest_command.guition_wake_synology
-            - lvgl.label.update: {id: nas_power_lbl, text: "Waking up"}
-          else:
             - if:
                 condition:
-                  script.is_running: nas_shutdown_armed
+                  lambda: 'return !id(hl_nas_awake);'
                 then:
-                  - script.stop: nas_shutdown_armed
                   - homeassistant.action:
-                      action: rest_command.guition_shutdown_synology
-                  - lvgl.label.update: {id: nas_power_lbl, text: "Shutting down"}
+                      action: rest_command.guition_wake_synology
+                  - lvgl.label.update: {id: nas_power_lbl, text: "Waking up"}
                 else:
-                  - script.execute: nas_shutdown_armed
+                  - if:
+                      condition:
+                        script.is_running: nas_shutdown_armed
+                      then:
+                        - script.stop: nas_shutdown_armed
+                        - script.execute: nas_power_refresh
+                        - homeassistant.action:
+                            action: rest_command.guition_shutdown_synology
+                        - lvgl.label.update: {id: nas_power_lbl, text: "Shutting down"}
+                      else:
+                        - script.execute: nas_shutdown_armed
 
   - id: nas_shutdown_armed
     mode: restart

@@ -191,7 +191,7 @@ script:
                   - homeassistant.action:
                       action: music_assistant.play_media
                       data:
-                        entity_id: !lambda 'static const char *E[] = {"${music_speaker_1_entity}", "${music_speaker_2_entity}", "${music_speaker_3_entity}"}; return std::string(E[std::clamp(id(active_speaker), 0, 2)]);'
+                        entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, 2)]);'
                         media_id: !lambda 'return id(br_row_id)[index];'
 
   - id: br_back

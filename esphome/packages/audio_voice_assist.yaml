@@ -57,22 +57,10 @@ switch:
     on_turn_on:
       - micro_wake_word.stop:
       - voice_assistant.stop:
-      - lvgl.obj.update:
-          id: assist_btn
-          bg_color: ${ui_peach_soft}
-      - lvgl.label.update:
-          id: topbar_mic_icon
-          text: "\uE02B"
-          text_color: ${ui_error}
+      - script.execute: sync_assist_button
     on_turn_off:
       - micro_wake_word.start:
-      - lvgl.obj.update:
-          id: assist_btn
-          bg_color: ${ui_card}
-      - lvgl.label.update:
-          id: topbar_mic_icon
-          text: "\uE029"
-          text_color: ${ui_accent_ink}
+      - script.execute: sync_assist_button
 
 # Whether on-device "Okay Nabu" detection is running (diagnostic, shown in Home Assistant).
 text_sensor:
@@ -186,9 +174,11 @@ voice_assistant:
         id: hide_assist_pill
         delay_ms: 4000
   on_error:
+    - script.stop: hide_assist_pill
     - script.execute: sync_assist_button
     - lvgl.obj.update:
         id: assist_pill
+        hidden: false
         border_color: ${ui_error}
     - lvgl.label.update:
         id: assist_pill_status

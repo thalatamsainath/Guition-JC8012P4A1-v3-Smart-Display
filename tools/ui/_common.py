@@ -7,6 +7,9 @@ import argparse
 from pathlib import Path
 from textwrap import indent
 
+MI = "font_material_icons"
+PLAIN = "bg_opa: TRANSP\nborder_width: 0\npad_all: 0\nclickable: false\nscrollable: false"
+
 
 def ind(text, width):
     return indent(text, " " * width)
