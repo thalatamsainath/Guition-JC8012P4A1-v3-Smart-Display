@@ -37,6 +37,14 @@ class TestCompanionRoutes(unittest.TestCase):
                 self.assertEqual((result.status_code, result.json()), (200, {"ok": True}))
             self.assertEqual(wake.await_count, 2)
 
+    def test_wake_nas_raises_502_on_failure(self) -> None:
+        with patch.object(self.main, "settings", Settings(companion_api_key="")), patch.object(
+            self.main.homelab, "wake_synology_via_upsnap",
+            new_callable=AsyncMock, return_value={"ok": False, "reason": "upsnap_unavailable"},
+        ):
+            result = self.client.post("/api/actions/upsnap/wake-nas")
+        self.assertEqual((result.status_code, result.json()), (502, {"detail": "upsnap_unavailable"}))
+
     def test_homelab_route_does_not_fetch_legacy_train_board(self) -> None:
         snapshot = {"proxmox": [], "kubernetes": {"longhorn_healthy": None}}
         with patch.object(self.main.homelab, "get_snapshot", new_callable=AsyncMock, return_value=snapshot) as homelab, \

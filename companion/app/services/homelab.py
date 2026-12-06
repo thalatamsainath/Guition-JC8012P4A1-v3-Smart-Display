@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.config import Settings
-from app.services._common import LazyHttpClient, average_drive_temperature, to_float
+from app.services._common import LazyHttpClient, SingleFlightCache, average_drive_temperature, to_float
 from app.services.synology import DsmClient, format_detail, sum_volumes
 
 log = logging.getLogger(__name__)
@@ -32,7 +32,6 @@ class NodeMetric:
     online: bool
     cpu_pct: Optional[float] = None
     ram_pct: Optional[float] = None
-    temp_c: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -40,7 +39,6 @@ class NodeMetric:
             "online": self.online,
             "cpu_pct": round(self.cpu_pct, 1) if self.cpu_pct is not None else None,
             "ram_pct": round(self.ram_pct, 1) if self.ram_pct is not None else None,
-            "temp_c": round(self.temp_c, 1) if self.temp_c is not None else None,
         }
 
 
@@ -212,38 +210,16 @@ def parse_drive_temps(raw: str) -> Optional[float]:
     return average_drive_temperature(raw.split(","))
 
 
-def normalize_prometheus_node_metrics(
-    cpu_vector: List[Dict[str, Any]],
-    mem_vector: List[Dict[str, Any]],
-    ready_vector: List[Dict[str, Any]],
-) -> List[NodeMetric]:
-    """Merge PromQL instant-query result vectors by node name."""
+def normalize_prometheus_node_metrics(ready_vector: List[Dict[str, Any]]) -> List[NodeMetric]:
+    """Build sorted NodeMetric objects from Prometheus Ready condition instant-query rows."""
     nodes: Dict[str, NodeMetric] = {}
-
-    def _node_key(metric: Dict[str, Any]) -> str:
-        raw = metric.get("node") or metric.get("instance") or "unknown"
-        return str(raw).split(":")[0]
-
     for row in ready_vector:
-        name = _node_key(row.get("metric", {}))
+        metric = row.get("metric", {})
+        raw = metric.get("node") or metric.get("instance") or "unknown"
+        name = str(raw).split(":")[0]
         val = to_float(row.get("value", [0, "0"])[1])
         online = val is not None and val >= 1.0
         nodes.setdefault(name, NodeMetric(name=name, online=online)).online = online
-
-    for row in cpu_vector:
-        name = _node_key(row.get("metric", {}))
-        val = to_float(row.get("value", [0, "0"])[1])
-        nodes.setdefault(name, NodeMetric(name=name, online=True)).cpu_pct = (
-            max(0.0, min(100.0, val)) if val is not None else None
-        )
-
-    for row in mem_vector:
-        name = _node_key(row.get("metric", {}))
-        val = to_float(row.get("value", [0, "0"])[1])
-        nodes.setdefault(name, NodeMetric(name=name, online=True)).ram_pct = (
-            max(0.0, min(100.0, val)) if val is not None else None
-        )
-
     return [nodes[k] for k in sorted(nodes.keys())]
 
 
@@ -257,15 +233,14 @@ class HomelabAggregator:
         self._state_path = os.path.join(settings.state_dir, "homelab_state.json") if settings.state_dir else ""
         self._load_synology_state()
         self._synology_next_stats_ts: float = 0.0
+        synology_host = settings.synology_host.strip()
         self._dsm = DsmClient(
-            f"https://{settings.synology_host}:{settings.synology_port}",
+            f"https://{synology_host}:{settings.synology_port}" if synology_host else "",
             settings.synology_username,
             settings.synology_password,
             settings.synology_verify_tls,
         )
-        self._cache: Optional[Dict[str, Any]] = None
-        self._cache_ts: float = 0.0
-        self._lock: Optional[asyncio.Lock] = None
+        self._cache = SingleFlightCache[Dict[str, Any]]()
         self._clients: Dict[bool, LazyHttpClient] = {}
 
     def _http(self, verify: bool = True) -> Any:
@@ -276,8 +251,7 @@ class HomelabAggregator:
     async def aclose(self) -> None:
         clients = list(self._clients.values())
         self._clients.clear()
-        if clients:
-            await asyncio.gather(*(c.aclose() for c in clients), return_exceptions=True)
+        await asyncio.gather(*(c.aclose() for c in clients), self._dsm.aclose(), return_exceptions=True)
 
     def _load_synology_state(self) -> None:
         if not self._state_path:
@@ -319,7 +293,7 @@ class HomelabAggregator:
         self._synology.stats_ts = now
         self._synology_revision += 1
         self._save_synology_state()
-        self._cache_ts = 0.0
+        self._cache.invalidate()
         return self._synology.to_dict()
 
     def _check_tcp(self, host: str, port: int, timeout: float = 1.2) -> bool:
@@ -397,7 +371,7 @@ class HomelabAggregator:
         def as_int(v: Optional[float]) -> Optional[int]:
             return int(v) if v is not None else None
 
-        nodes = normalize_prometheus_node_metrics([], [], vectors["ready"])
+        nodes = normalize_prometheus_node_metrics(vectors["ready"])
         out: Dict[str, Any] = {"configured": True, **empty}
         out.update({
             "nodes": [n.to_dict() for n in nodes],
@@ -456,11 +430,16 @@ class HomelabAggregator:
         out: Dict[str, Any] = {"configured": True, **empty}
         if isinstance(traffic, BaseException):
             out["error"] = "opnsense_unreachable"
-        else:
-            wan = traffic.get("interfaces", {}).get(self.settings.opnsense_wan_interface, {})
-            sample = (time.time(), int(wan.get("bytes received", 0)), int(wan.get("bytes transmitted", 0)))
-            out["down_mbps"], out["up_mbps"] = compute_wan_rates_mbps(self._last_wan_sample, sample)
-            self._last_wan_sample = sample
+        elif isinstance(traffic, dict):
+            interfaces = traffic.get("interfaces")
+            wan = interfaces.get(self.settings.opnsense_wan_interface) if isinstance(interfaces, dict) else None
+            if isinstance(wan, dict):
+                rx = to_float(wan.get("bytes received"))
+                tx = to_float(wan.get("bytes transmitted"))
+                if rx is not None and tx is not None and rx >= 0 and tx >= 0:
+                    sample = (time.time(), int(rx), int(tx))
+                    out["down_mbps"], out["up_mbps"] = compute_wan_rates_mbps(self._last_wan_sample, sample)
+                    self._last_wan_sample = sample
         # Uptime and gateway health are extras: an API key without those privileges just leaves them empty.
         if not isinstance(gateways, BaseException):
             out.update(parse_gateway_status(gateways, self.settings.opnsense_wan_interface))
@@ -556,7 +535,7 @@ class HomelabAggregator:
                 return key, False
 
         results = dict(await asyncio.gather(*(_one(k, u) for k, u in targets)))
-        self._cache_ts = 0.0
+        self._cache.invalidate()
         return results
 
     async def pause_adguard(self, minutes: int = 15) -> Dict[str, Any]:
@@ -632,8 +611,11 @@ class HomelabAggregator:
         self._save_synology_state()
 
     async def _refresh_synology(self, now: float) -> None:
+        host = self.settings.synology_host.strip()
+        if not host:
+            return
         revision = self._synology_revision
-        awake = await asyncio.to_thread(self._check_tcp, self.settings.synology_host, self.settings.synology_port)
+        awake = await asyncio.to_thread(self._check_tcp, host, self.settings.synology_port)
         if revision != self._synology_revision:
             return
         self._synology.awake = awake
@@ -658,20 +640,18 @@ class HomelabAggregator:
         log.info("Synology shutdown requested")
         self._synology.awake = False
         self._synology_revision += 1
-        self._cache_ts = 0.0
+        self._cache.invalidate()
         return {"ok": True}
 
     async def get_snapshot(self, force: bool = False) -> Dict[str, Any]:
-        now = time.time()
-        if not force and self._cache is not None and (now - self._cache_ts) < self.settings.summary_refresh_seconds:
-            return self._cache
+        ttl = self.settings.summary_refresh_seconds
+        if not force and (cached := self._cache.fresh(ttl)) is not None:
+            return cached
 
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        async with self._lock:
+        async with self._cache.lock:
             now = time.time()
-            if not force and self._cache is not None and (now - self._cache_ts) < self.settings.summary_refresh_seconds:
-                return self._cache
+            if not force and (cached := self._cache.fresh(ttl, now)) is not None:
+                return cached
 
             tasks = [
                 asyncio.create_task(self._fetch_proxmox()),
@@ -697,6 +677,4 @@ class HomelabAggregator:
                 "adguard": adg,
                 "synology": self._synology.to_dict(),
             }
-            self._cache = snapshot
-            self._cache_ts = now
-            return snapshot
+            return self._cache.store(snapshot, now)

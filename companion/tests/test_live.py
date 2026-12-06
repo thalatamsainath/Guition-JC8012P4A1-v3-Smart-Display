@@ -208,6 +208,28 @@ class TestVaapiFallback(unittest.IsolatedAsyncioTestCase):
                 await feeds._produce_rtsp(feed, "rtsp://192.168.1.50:554/stream", 480, 640)
             self.assertEqual(feeds._select_hwaccel(), "vaapi")
 
+    async def test_already_exited_ffmpeg_cleanup_preserves_runtime_error(self) -> None:
+        s = Settings(scrypted_streams={"cam": "rtsp://192.168.1.50:554/stream"}, ffmpeg_hwaccel="none")
+        feeds = LiveFeeds(s, scrypted=None)  # type: ignore[arg-type]
+        feed = Feed("cam@480x640", lambda _: asyncio.sleep(0))
+        feed.viewers = 1
+
+        class _GoneProc(_FakeProc):
+            def __init__(self) -> None:
+                super().__init__(b"boom\n", returncode=1)
+                self.returncode = None  # simulates race before wait() updates returncode
+
+            def kill(self) -> None:
+                raise ProcessLookupError
+
+            async def wait(self) -> int:
+                self.returncode = 1
+                return 1
+
+        with patch("app.services.live.asyncio.create_subprocess_exec", return_value=_GoneProc()):
+            with self.assertRaisesRegex(RuntimeError, "ffmpeg exited: boom"):
+                await feeds._produce_rtsp(feed, "rtsp://192.168.1.50:554/stream", 480, 640)
+
     def test_camera_live_fps_defaults_to_15(self) -> None:
         self.assertEqual(Settings().camera_live_fps, 15)
         with patch.dict(os.environ, {}, clear=True):

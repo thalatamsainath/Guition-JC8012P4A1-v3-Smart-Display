@@ -342,6 +342,8 @@ class LiveFeeds:
                     raise RuntimeError(f"ffmpeg stdout stalled ({STDOUT_TIMEOUT_S:.0f}s)") from exc
                 if not chunk:
                     with contextlib.suppress(Exception):
+                        await asyncio.wait_for(proc.wait(), timeout=2.0)
+                    with contextlib.suppress(Exception):
                         await asyncio.wait_for(stderr_task, timeout=1.0)
                     err = stderr_tail.decode(errors="replace").strip()
                     if hwaccel == "vaapi" and not published_any and _is_vaapi_error(err):
@@ -369,13 +371,16 @@ class LiveFeeds:
                 if now - last_unique > FRAME_STALL_TIMEOUT_S:
                     raise RuntimeError(f"ffmpeg produced no new frames ({FRAME_STALL_TIMEOUT_S:.0f}s)")
         finally:
-            if proc.returncode is None:
-                proc.kill()
-                with contextlib.suppress(Exception):
-                    await proc.wait()
-            stderr_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await stderr_task
+            try:
+                if proc.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
+                    with contextlib.suppress(Exception):
+                        await proc.wait()
+            finally:
+                stderr_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await stderr_task
 
     async def _produce_snapshots(self, feed: Feed, name: str, width: int, height: int) -> None:
         while feed.wanted():

@@ -34,26 +34,19 @@ class TestHomelabMetrics(unittest.TestCase):
 
     def test_prometheus_node_normalization(self) -> None:
         nodes = normalize_prometheus_node_metrics(
-            cpu_vector=[
-                {"metric": {"instance": "192.168.1.41:9100"}, "value": [1, "42.34"]},
-                {"metric": {"instance": "192.168.1.42:9100"}, "value": [1, "11.0"]},
-            ],
-            mem_vector=[
-                {"metric": {"instance": "192.168.1.41:9100"}, "value": [1, "68.5"]},
-            ],
-            ready_vector=[
+            [
                 {"metric": {"node": "192.168.1.41"}, "value": [1, "1"]},
                 {"metric": {"node": "192.168.1.42"}, "value": [1, "0"]},
-            ],
+                {"metric": {"instance": "192.168.1.43:9100"}, "value": [1, "NaN"]},
+            ]
         )
         by_name = {n.name: n for n in nodes}
         self.assertTrue(by_name["192.168.1.41"].online)
-        self.assertAlmostEqual(by_name["192.168.1.41"].cpu_pct or 0.0, 42.34, places=2)
-        self.assertAlmostEqual(by_name["192.168.1.41"].ram_pct or 0.0, 68.5, places=2)
         self.assertFalse(by_name["192.168.1.42"].online)
+        self.assertFalse(by_name["192.168.1.43"].online)
 
     def test_synology_push_ingest(self) -> None:
-        agg = HomelabAggregator(Settings())
+        agg = HomelabAggregator(Settings(state_dir=""))
         res = agg.ingest_synology_push(
             {
                 "volume1UsedTB": "5.4",
@@ -68,13 +61,6 @@ class TestHomelabMetrics(unittest.TestCase):
 
         warn = agg.ingest_synology_push({"storageWarnings": "Storage Pool 1: degraded"})
         self.assertEqual(warn["status"], "WARNING")
-
-    def test_nonfinite_prometheus_readings_are_missing(self) -> None:
-        reading = {"metric": {"node": "host"}, "value": [1, "NaN"]}
-        nodes = normalize_prometheus_node_metrics([reading], [reading], [])
-        self.assertEqual(len(nodes), 1)
-        self.assertIsNone(nodes[0].cpu_pct)
-        self.assertIsNone(nodes[0].ram_pct)
 
 
 class TestClusterResources(unittest.TestCase):
@@ -106,7 +92,7 @@ class TestClusterResources(unittest.TestCase):
 
 class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
     async def test_cancelling_snapshot_drains_child_tasks(self) -> None:
-        agg = HomelabAggregator(Settings())
+        agg = HomelabAggregator(Settings(state_dir=""))
         entered = asyncio.Event()
         tasks = []
 
@@ -130,7 +116,7 @@ class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
 
     async def test_upstream_failures_keep_structured_responses(self) -> None:
         agg = HomelabAggregator(
-            Settings(proxmox_api_token="tok", prometheus_url="https://example.invalid", upsnap_device_id="test")
+            Settings(proxmox_api_token="tok", prometheus_url="https://example.invalid", upsnap_device_id="test", state_dir="")
         )
         client = AsyncMock()
         client.get.side_effect = OSError("offline")
@@ -145,7 +131,7 @@ class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wake, {"ok": False, "reason": "upsnap_unavailable"})
 
     async def test_shutdown_uses_upsnap_shutdown_endpoint(self) -> None:
-        agg = HomelabAggregator(Settings(upsnap_url="http://upsnap", upsnap_device_id="dev1"))
+        agg = HomelabAggregator(Settings(upsnap_url="http://upsnap", upsnap_device_id="dev1", state_dir=""))
         agg._synology.awake = True
         client = AsyncMock()
         client.get.return_value = unittest.mock.Mock(status_code=200)
@@ -162,7 +148,7 @@ class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await agg.shutdown_synology(), {"ok": False, "status_code": 500})
 
     async def test_synology_push_invalidates_snapshot_cache(self) -> None:
-        agg = HomelabAggregator(Settings(adguard_primary_url="", adguard_backup_url=""))
+        agg = HomelabAggregator(Settings(adguard_primary_url="", adguard_backup_url="", state_dir=""))
         with patch.object(agg, "_http"), patch.object(agg, "_check_tcp", return_value=True):
             before = await agg.get_snapshot()
             agg.ingest_synology_push({"driveTemps": "34,38", "storageWarnings": "Pool degraded"})
@@ -172,7 +158,7 @@ class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after["synology"]["avg_drive_temp_c"], 36.0)
 
     async def test_concurrent_get_snapshot_fetches_once(self) -> None:
-        agg = HomelabAggregator(Settings(summary_refresh_seconds=15))
+        agg = HomelabAggregator(Settings(summary_refresh_seconds=15, state_dir=""))
         wan_calls = 0
 
         async def fake_pve():
@@ -204,7 +190,7 @@ class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
 
     async def test_synology_stats_retries_soon_after_boot_failure(self) -> None:
         agg = HomelabAggregator(
-            Settings(synology_username="admin", synology_password="pw", synology_stats_refresh_seconds=600)
+            Settings(synology_username="admin", synology_password="pw", synology_stats_refresh_seconds=600, state_dir="")
         )
         attempts = 0
 
@@ -228,10 +214,6 @@ class TestSnapshotCoalescing(unittest.IsolatedAsyncioTestCase):
         # Now waits the full 600s interval
         await agg._refresh_synology_stats(1500.0)
         self.assertEqual(attempts, 2)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestHomelabExtras(unittest.IsolatedAsyncioTestCase):
@@ -286,6 +268,38 @@ class TestHomelabExtras(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("error", wan)
         self.assertEqual(wan["uptime_s"], 2 * 86400 + 3600)
         self.assertIsNone(wan["gateway_online"])
+
+    async def test_opnsense_malformed_or_missing_wan_preserves_sample(self) -> None:
+        agg = HomelabAggregator(Settings(opnsense_api_key="k", opnsense_api_secret="s", state_dir=""))
+        agg._last_wan_sample = (1000.0, 1234, 5678)
+
+        def response(payload):
+            resp = unittest.mock.MagicMock()
+            resp.json.return_value = payload
+            return resp
+
+        async def fake_malformed(url, **_):
+            if url.endswith("/interface"):
+                return response({"interfaces": {"wan": {"bytes received": None, "bytes transmitted": "bad"}}})
+            raise OSError("skip")
+
+        client = AsyncMock()
+        client.get.side_effect = fake_malformed
+        with patch.object(agg, "_http", return_value=client):
+            wan = await agg._fetch_opnsense_wan()
+        self.assertIsNone(wan["down_mbps"])
+        self.assertEqual(agg._last_wan_sample, (1000.0, 1234, 5678))
+
+        async def fake_missing(url, **_):
+            if url.endswith("/interface"):
+                return response({"interfaces": {"lan": {"bytes received": "10", "bytes transmitted": "20"}}})
+            raise OSError("skip")
+
+        client.get.side_effect = fake_missing
+        with patch.object(agg, "_http", return_value=client):
+            wan = await agg._fetch_opnsense_wan()
+        self.assertIsNone(wan["up_mbps"])
+        self.assertEqual(agg._last_wan_sample, (1000.0, 1234, 5678))
 
     async def test_adguard_avg_processing_is_query_weighted(self) -> None:
         agg = HomelabAggregator(Settings(adguard_primary_url="http://a", adguard_backup_url="http://b", state_dir=""))
@@ -409,3 +423,7 @@ class TestKubernetesChecklist(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(k["ready_nodes"], 1)
         self.assertIsNone(k["pods_failed"])
         self.assertIsNone(k["alerts_warning"])
+
+
+if __name__ == "__main__":
+    unittest.main()

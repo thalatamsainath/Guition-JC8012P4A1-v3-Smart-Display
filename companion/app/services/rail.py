@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import logging
 import re
 import time
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ from zoneinfo import ZoneInfo
 from app.config import Settings
 from app.services._common import LazyHttpClient, TTLCache, truncate
 from app.services.darwin import parse_service
+
+LOGGER = logging.getLogger(__name__)
 
 _STATIONS_FILE = Path(__file__).resolve().parent.parent / "data" / "stations.json"
 
@@ -64,7 +67,7 @@ def search_stations(stations: List[Tuple[str, str]], query: str, limit: int = 6)
     q = " ".join(query.lower().split())
     if not q:
         return []
-    ranked: List[Tuple[int, str, str, str]] = []
+    ranked: List[Tuple[int, int, str, str]] = []
     for crs, name in stations:
         low = name.lower()
         if q == crs.lower():
@@ -82,19 +85,18 @@ def search_stations(stations: List[Tuple[str, str]], query: str, limit: int = 6)
     return [{"crs": crs, "name": name} for _, _, name, crs in ranked[:limit]]
 
 
-def _status(est_txt: str, cancelled: bool, sched: Optional[datetime], est: Optional[datetime]) -> Tuple[str, int, int]:
-    """-> (display text, kind 0=ok 1=late/delayed 2=cancelled, delay minutes)."""
+def _status(est_txt: str, cancelled: bool, delay: int, expected: Optional[datetime]) -> Tuple[str, int]:
+    """-> (display text, kind 0=ok 1=late/delayed 2=cancelled)."""
     if cancelled:
-        return "Cancelled", 2, 0
-    if est is not None and sched is not None:
-        delay = max(0, int((est - sched).total_seconds() // 60))
-        return ("On time", 0, 0) if delay == 0 else (f"Exp {est.strftime('%H:%M')}", 1, delay)
+        return "Cancelled", 2
+    if expected is not None:
+        return ("On time", 0) if delay == 0 else (f"Exp {expected.strftime('%H:%M')}", 1)
     low = est_txt.lower()
     if low == "on time":
-        return "On time", 0, 0
+        return "On time", 0
     if low == "delayed":
-        return "Delayed", 1, 0
-    return est_txt or "--", 0, 0
+        return "Delayed", 1
+    return est_txt or "--", 0
 
 
 def _strip_html(raw: str) -> str:
@@ -119,7 +121,7 @@ def _parse_services(payload: Dict[str, Any], now_local: datetime) -> List[Dict[s
         service = parse_service(svc, now_local)
         if service is None:
             continue
-        status, kind, delay = _status(service.estimate, service.cancelled, service.scheduled, service.expected)
+        status, kind = _status(service.estimate, service.cancelled, service.delay_minutes, service.expected)
         op_code = service.operator_code
         call_pts: List[Dict[str, Any]] = []
         for group in svc.get("subsequentCallingPoints") or []:
@@ -148,7 +150,7 @@ def _parse_services(payload: Dict[str, Any], now_local: datetime) -> List[Dict[s
             "p": service.platform,
             "s": status,
             "k": kind,
-            "late": delay,
+            "late": service.delay_minutes,
             "due": None if service.cancelled else service.due_minutes,
             "coaches": int(svc.get("length") or 0),
             "reason": truncate(service.reason, 160),
@@ -195,7 +197,7 @@ def parse_train_detail(payload: Dict[str, Any], service_id: str, now_utc: Option
     for svc in _parse_services(payload, now_local):
         if svc["id"] == service_id:
             out = {k: v for k, v in svc.items() if not k.startswith("_")}
-            out["calls"] = [{k: c[k] for k in ("n", "t", "s", "k")} for c in svc["calls"][:max_calls]]
+            out["calls"] = list(svc["calls"][:max_calls])
             out["station"] = str(payload.get("locationName") or "")
             return out
     return None
@@ -255,7 +257,10 @@ class RailBoard:
             if self._refreshing.get(crs) is completed:
                 self._refreshing.pop(crs)
             if not completed.cancelled():
-                completed.exception()  # Background failures leave the stale board available.
+                exc = completed.exception()
+                if exc is not None:
+                    # Background failures leave the stale board available.
+                    LOGGER.warning("rail board refresh failed for %s: %s", crs, exc)
 
         task.add_done_callback(done)
         return task

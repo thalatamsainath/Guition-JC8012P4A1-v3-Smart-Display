@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Tuple, TypeVar
+from typing import Dict, Mapping, Tuple, TypeVar
 
 
 RAILDATA_BOARD_URL = (
@@ -19,11 +19,24 @@ Number = TypeVar("Number", int, float)
 ADDON_OPTIONS_PATH = "/data/options.json"
 SUPERVISOR_WS_URL = "ws://supervisor/core/websocket"
 
+# Optional host/URL/list options whose explicit blank/[] value in HA options disables a built-in default.
+_ALLOW_EMPTY_ADDON_KEYS = {
+    "proxmox_hosts",
+    "prometheus_url",
+    "opnsense_url",
+    "adguard_primary_url",
+    "adguard_backup_url",
+    "synology_host",
+    "upsnap_url",
+    "state_dir",
+}
+
 
 def addon_env(path: str = ADDON_OPTIONS_PATH) -> Dict[str, str]:
     """Add-on options as environment-style values: `ha_token` -> `HA_TOKEN`, lists joined with commas.
 
-    Blank options are left out so the defaults (or a real environment variable) still apply.
+    Most blank options are left out so defaults/env still apply; optional target host/URL/list keys
+    are preserved as "" when explicitly cleared so users can disable built-in defaults.
     """
     try:
         with open(path, encoding="utf-8") as fh:
@@ -40,13 +53,13 @@ def addon_env(path: str = ADDON_OPTIONS_PATH) -> Dict[str, str]:
             text = ""
         else:
             text = str(value).strip()
-        if text:
+        if text or key.lower() in _ALLOW_EMPTY_ADDON_KEYS:
             env[key.upper()] = text
     return env
 
 
-def _env_number(name: str, default: Number) -> Number:
-    raw = os.environ.get(name, "").strip()
+def _env_number(env: Mapping[str, str], name: str, default: Number) -> Number:
+    raw = env.get(name, "").strip()
     if not raw:
         return default
     try:
@@ -191,11 +204,8 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        # Add-on options override the process environment; os.environ is patched so _env_number sees them too.
-        overrides = addon_env(ADDON_OPTIONS_PATH)
-        if overrides:
-            os.environ.update(overrides)
-        env = os.environ
+        # Add-on options override the process environment locally without mutating os.environ.
+        env = {**os.environ, **addon_env(ADDON_OPTIONS_PATH)}
         defaults = cls()
         ha_token = env.get("HA_TOKEN", defaults.ha_token).strip()
         ha_ws_url = env.get("HA_WS_URL", "").strip()
@@ -206,7 +216,7 @@ class Settings:
             ha_ws_url = ha_ws_url or SUPERVISOR_WS_URL
         return cls(
             app_timezone=env.get("APP_TIMEZONE", defaults.app_timezone),
-            summary_refresh_seconds=_env_number("SUMMARY_REFRESH_SECONDS", defaults.summary_refresh_seconds),
+            summary_refresh_seconds=_env_number(env, "SUMMARY_REFRESH_SECONDS", defaults.summary_refresh_seconds),
             companion_api_key=env.get("COMPANION_API_KEY", defaults.companion_api_key).strip(),
             proxmox_hosts=_parse_kv_csv(env["PROXMOX_HOSTS"]) if "PROXMOX_HOSTS" in env else defaults.proxmox_hosts,
             proxmox_api_token=env.get("PROXMOX_API_TOKEN", defaults.proxmox_api_token),
@@ -222,12 +232,14 @@ class Settings:
             adguard_backup_url=env.get("ADGUARD_BACKUP_URL", defaults.adguard_backup_url).rstrip("/"),
             adguard_username=env.get("ADGUARD_USERNAME", defaults.adguard_username),
             adguard_password=env.get("ADGUARD_PASSWORD", defaults.adguard_password),
-            synology_host=env.get("SYNOLOGY_HOST", defaults.synology_host),
-            synology_port=_env_number("SYNOLOGY_PORT", defaults.synology_port),
+            synology_host=env.get("SYNOLOGY_HOST", defaults.synology_host).strip(),
+            synology_port=_env_number(env, "SYNOLOGY_PORT", defaults.synology_port),
             synology_username=env.get("SYNOLOGY_USERNAME", defaults.synology_username),
             synology_password=env.get("SYNOLOGY_PASSWORD", defaults.synology_password),
             synology_verify_tls=_parse_bool(env.get("SYNOLOGY_VERIFY_TLS", ""), defaults.synology_verify_tls),
-            synology_stats_refresh_seconds=_env_number("SYNOLOGY_STATS_REFRESH_SECONDS", defaults.synology_stats_refresh_seconds),
+            synology_stats_refresh_seconds=_env_number(
+                env, "SYNOLOGY_STATS_REFRESH_SECONDS", defaults.synology_stats_refresh_seconds
+            ),
             state_dir=env.get("STATE_DIR", defaults.state_dir).strip().rstrip("/"),
             upsnap_url=env.get("UPSNAP_URL", defaults.upsnap_url).rstrip("/"),
             upsnap_device_id=env.get("UPSNAP_DEVICE_ID", defaults.upsnap_device_id),
@@ -245,14 +257,14 @@ class Settings:
             rtt_operators=env.get("RTT_OPERATORS", defaults.rtt_operators).lower(),
             rtt_active_start=env.get("RTT_ACTIVE_START", defaults.rtt_active_start),
             rtt_active_end=env.get("RTT_ACTIVE_END", defaults.rtt_active_end),
-            rtt_refresh_seconds=_env_number("RTT_REFRESH_SECONDS", defaults.rtt_refresh_seconds),
-            radar_lat=_env_number("RADAR_LAT", defaults.radar_lat),
-            radar_lon=_env_number("RADAR_LON", defaults.radar_lon),
-            radar_zoom=max(1, min(7, _env_number("RADAR_ZOOM", defaults.radar_zoom))),
-            radar_width=_env_number("RADAR_WIDTH", defaults.radar_width),
-            radar_height=_env_number("RADAR_HEIGHT", defaults.radar_height),
-            radar_refresh_seconds=_env_number("RADAR_REFRESH_SECONDS", defaults.radar_refresh_seconds),
-            radar_basemap_key=os.getenv("RADAR_BASEMAP_KEY", "").strip(),
+            rtt_refresh_seconds=_env_number(env, "RTT_REFRESH_SECONDS", defaults.rtt_refresh_seconds),
+            radar_lat=_env_number(env, "RADAR_LAT", defaults.radar_lat),
+            radar_lon=_env_number(env, "RADAR_LON", defaults.radar_lon),
+            radar_zoom=max(1, min(7, _env_number(env, "RADAR_ZOOM", defaults.radar_zoom))),
+            radar_width=_env_number(env, "RADAR_WIDTH", defaults.radar_width),
+            radar_height=_env_number(env, "RADAR_HEIGHT", defaults.radar_height),
+            radar_refresh_seconds=_env_number(env, "RADAR_REFRESH_SECONDS", defaults.radar_refresh_seconds),
+            radar_basemap_key=env.get("RADAR_BASEMAP_KEY", "").strip(),
             ha_base_url=env.get("HA_BASE_URL", defaults.ha_base_url).rstrip("/"),
             ha_token=ha_token,
             ha_ws_url=ha_ws_url,
@@ -264,12 +276,12 @@ class Settings:
             today_train_windows=env.get("TODAY_TRAIN_WINDOWS", defaults.today_train_windows),
             scrypted_cameras=_parse_kv_csv(env.get("SCRYPTED_CAMERAS", "")),
             scrypted_streams=_parse_kv_csv(env.get("SCRYPTED_STREAMS", "")),
-            camera_live_fps=max(1, min(20, _env_number("CAMERA_LIVE_FPS", defaults.camera_live_fps))),
-            camera_live_quality=max(2, min(31, _env_number("CAMERA_LIVE_QUALITY", defaults.camera_live_quality))),
+            camera_live_fps=max(1, min(20, _env_number(env, "CAMERA_LIVE_FPS", defaults.camera_live_fps))),
+            camera_live_quality=max(2, min(31, _env_number(env, "CAMERA_LIVE_QUALITY", defaults.camera_live_quality))),
             ffmpeg_hwaccel=env.get("FFMPEG_HWACCEL", defaults.ffmpeg_hwaccel).strip().lower() or defaults.ffmpeg_hwaccel,
             scrypted_verify_tls=_parse_bool(env.get("SCRYPTED_VERIFY_TLS", ""), defaults.scrypted_verify_tls),
             scrypted_bearer_token=env.get("SCRYPTED_BEARER_TOKEN", defaults.scrypted_bearer_token),
-            camera_target_width=_env_number("CAMERA_TARGET_WIDTH", defaults.camera_target_width),
-            camera_target_height=_env_number("CAMERA_TARGET_HEIGHT", defaults.camera_target_height),
+            camera_target_width=_env_number(env, "CAMERA_TARGET_WIDTH", defaults.camera_target_width),
+            camera_target_height=_env_number(env, "CAMERA_TARGET_HEIGHT", defaults.camera_target_height),
             camera_fit_mode=env.get("CAMERA_FIT_MODE", defaults.camera_fit_mode).strip().lower(),
         )

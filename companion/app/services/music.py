@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from app.config import Settings
-from app.services._common import TTLCache, truncate
+from app.services._common import TTLCache, compact_text
 from app.services.ha_ws import AuthenticatedWS, HomeAssistantWS
 
 TITLE_MAX = 60
@@ -25,8 +25,7 @@ TABS = {
 
 
 def _short(text: Any) -> str:
-    text = " ".join(str(text or "").split())
-    return truncate(text, TITLE_MAX)
+    return compact_text(text, TITLE_MAX)
 
 
 def simplify_item(child: Dict[str, Any]) -> Dict[str, Any]:

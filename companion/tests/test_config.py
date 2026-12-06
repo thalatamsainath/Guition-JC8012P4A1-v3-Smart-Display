@@ -80,10 +80,20 @@ class TestAddonOptions(unittest.TestCase):
             "RADAR_LAT": "51.5",
         })
 
-    def test_from_env_applies_options(self) -> None:
-        path = self._write({"camera_live_fps": 12, "scrypted_streams": ["cam=rtsp://x/1"], "ha_token": ""})
-        with patch.dict(os.environ, {"CAMERA_LIVE_FPS": "5"}, clear=True), \
+    def test_from_env_applies_options_without_mutating_os_environ(self) -> None:
+        path = self._write({
+            "camera_live_fps": 12,
+            "scrypted_streams": ["cam=rtsp://x/1"],
+            "ha_token": "",
+            "synology_host": "",
+            "proxmox_hosts": [],
+        })
+        env = {"CAMERA_LIVE_FPS": "5"}
+        with patch.dict(os.environ, env, clear=True), \
                 patch.object(config, "ADDON_OPTIONS_PATH", path):
             settings = Settings.from_env()
+            self.assertEqual(os.environ, {"CAMERA_LIVE_FPS": "5"})
         self.assertEqual(settings.camera_live_fps, 12)
         self.assertEqual(settings.scrypted_streams, {"cam": "rtsp://x/1"})
+        self.assertEqual(settings.synology_host, "")
+        self.assertEqual(settings.proxmox_hosts, {})

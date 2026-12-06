@@ -88,9 +88,8 @@ async def healthz() -> Dict[str, Any]:
 @app.get("/api/summary")
 async def api_summary(force: bool = Query(default=False)) -> Dict[str, Any]:
     """Single lightweight JSON endpoint polled by Home Assistant REST sensors."""
-    hl = await homelab.get_snapshot(force=force)
-    rail = await trains.get_board(force=force)
-    return {"homelab": hl, "trains": rail, "cameras": scrypted.list_cameras()}
+    hl, board = await asyncio.gather(homelab.get_snapshot(force=force), trains.get_board(force=force))
+    return {"homelab": hl, "trains": board, "cameras": scrypted.list_cameras()}
 
 
 @app.get("/api/today")
@@ -306,15 +305,18 @@ async def action_adguard_resume() -> Dict[str, Any]:
     return await homelab.resume_adguard()
 
 
+def _require_action_ok(result: Dict[str, Any], default_reason: str) -> Dict[str, Any]:
+    if not result.get("ok"):
+        # Non-2xx so Home Assistant's rest_command logs failures instead of hiding them behind 200.
+        raise HTTPException(status_code=502, detail=result.get("reason") or default_reason)
+    return result
+
+
 @app.post("/api/actions/synology/shutdown", dependencies=[Depends(require_action_auth)])
 async def action_shutdown_nas() -> Dict[str, Any]:
-    result = await homelab.shutdown_synology()
-    if not result.get("ok"):
-        # Non-2xx so Home Assistant's rest_command logs the failure instead of hiding it behind 200.
-        raise HTTPException(status_code=502, detail=result.get("reason") or "shutdown_failed")
-    return result
+    return _require_action_ok(await homelab.shutdown_synology(), "shutdown_failed")
 
 
 @app.post("/api/actions/upsnap/wake-nas", dependencies=[Depends(require_action_auth)])
 async def action_wake_nas() -> Dict[str, Any]:
-    return await homelab.wake_synology_via_upsnap()
+    return _require_action_ok(await homelab.wake_synology_via_upsnap(), "wake_failed")

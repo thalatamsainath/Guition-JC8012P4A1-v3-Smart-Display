@@ -71,7 +71,7 @@ class TestRailDataBoard(unittest.TestCase):
 
 
 class TestProviderActiveHours(unittest.TestCase):
-    def _client(self, provider: str):
+    def _client(self, provider: str, **extra):
         from app.config import Settings
         from app.services.trains import RealtimeTrainsClient
 
@@ -80,38 +80,46 @@ class TestProviderActiveHours(unittest.TestCase):
             raildata_api_key="k" if provider == "raildata" else "",
             rtt_refresh_token="t" if provider == "rtt" else "",
             rtt_active_start="06:00",
-            rtt_active_end="06:01",  # one-minute window: "outside hours" for any realistic test time
+            rtt_active_end="06:01",
+            **extra,
         )
         return RealtimeTrainsClient(s)
 
     def test_rtt_pauses_outside_hours(self) -> None:
         import asyncio
+        from unittest import mock
 
-        board = asyncio.run(self._client("rtt").get_board())
+        class FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                base = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+                return base.astimezone(tz) if tz else base
+
+        with mock.patch("app.services.trains.datetime", FixedDateTime):
+            board = asyncio.run(self._client("rtt").get_board())
         self.assertEqual(board["status"], "paused_outside_hours")
 
     def test_raildata_ignores_active_hours(self) -> None:
         import asyncio
-
-        client = self._client("raildata")
-
-        async def fake_fetch(_http):
-            return 200, [], {}
-
-        client._fetch_raildata = fake_fetch  # no network
-
-        import sys
-        import types
         from unittest import mock
 
-        class _NoNetworkClient:  # stand-in for httpx.AsyncClient (also lets this run without httpx installed)
-            def __init__(self, *a, **k): pass
-            async def __aenter__(self): return self
-            async def __aexit__(self, *exc): return False
+        client = self._client("raildata")
+        called = False
 
-        with mock.patch.dict(sys.modules, {"httpx": types.SimpleNamespace(AsyncClient=_NoNetworkClient)}):
+        async def fake_fetch(_http):
+            nonlocal called
+            called = True
+            return 200, [], {}
+
+        client._fetch_raildata = fake_fetch  # type: ignore[method-assign]
+        with mock.patch.object(client, "_http", return_value=object()):
             board = asyncio.run(client.get_board())
-        self.assertNotEqual(board["status"], "paused_outside_hours")
+        self.assertTrue(called)
+        self.assertEqual(board["status"], "empty")
+
+    def test_raildata_arrivals_mode_derives_arrival_url(self) -> None:
+        client = self._client("raildata", rtt_board_mode="arrivals", rtt_station_crs="PAD")
+        self.assertTrue(client._raildata_url().endswith("/GetArrivalBoard/PAD"))
 
 
 if __name__ == "__main__":

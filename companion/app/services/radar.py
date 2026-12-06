@@ -26,7 +26,6 @@ BASEMAP_URL = "https://basemaps.cartocdn.com/rastertiles/{style}/{z}/{x}/{y}.png
 RAINVIEWER_MAX_ZOOM = 7
 RAINVIEWER_COLOR_SCHEME = 2
 INCOMPLETE_CACHE_SECONDS = 30.0
-BASE_TILE_CACHE_MAX = 256
 
 Rgba = Tuple[int, int, int, int]
 Tile = Tuple[int, int, bytes]
@@ -154,9 +153,9 @@ def _paste_tiles(canvas: Any, tiles: List[Tile], label: str, transform: Any = No
             LOGGER.warning("%s tile decode failed: %s", label, exc)
 
 
-def _compose_radar(
-    base_tiles: List[Tile],
-    radar_tiles: List[Tile],
+def _compose_radar_image(
+    base_tiles: Sequence[Tile],
+    radar_tiles: Sequence[Tile],
     xf: float,
     yf: float,
     cx: int,
@@ -165,17 +164,17 @@ def _compose_radar(
     height: int,
     radar_ts: int,
     tz_name: str,
-    label_tiles: Optional[List[Tile]] = None,
+    label_tiles: Sequence[Tile] = (),
     theme: str = "light",
-) -> Tuple[bytes, bytes]:
-    """Composite basemap, recoloured rain and labels, and encode PNG and JPEG (runs off the event loop)."""
+) -> Any:
+    """Composite the 3x3 basemap, coloured rain overlay, labels and badges into an RGB Pillow image."""
     from PIL import Image, ImageDraw
 
     th = THEMES[theme]
     canvas = Image.new("RGBA", (256 * 3, 256 * 3), th.background)
-    _paste_tiles(canvas, base_tiles, "Basemap")
-    _paste_tiles(canvas, radar_tiles, "Radar", lambda t: _recolour_rain(t, th.rain))
-    _paste_tiles(canvas, label_tiles or [], "Label")
+    _paste_tiles(canvas, list(base_tiles), "Basemap")
+    _paste_tiles(canvas, list(radar_tiles), "Radar", lambda t: _recolour_rain(t, th.rain))
+    _paste_tiles(canvas, list(label_tiles), "Label")
 
     # Center crop around exact home lat/lon
     px = int((1 + (xf - cx)) * 256)
@@ -200,18 +199,58 @@ def _compose_radar(
     draw.rounded_rectangle((width - cw - 36, height - 36, width - 12, height - 10), radius=13, fill=th.badge_fill)
     draw.text((width - cw - 24, height - 23 - ch // 2 - ct), credit, fill=th.credit_text)
 
-    rgb = cropped.convert("RGB")
+    return cropped.convert("RGB")
+
+
+def _encode_png(image: Any) -> bytes:
     png_buf = io.BytesIO()
-    rgb.save(png_buf, format="PNG", compress_level=3)
-    return png_buf.getvalue(), encode_baseline_jpeg(rgb, quality=88)
+    image.save(png_buf, format="PNG", compress_level=3)
+    return png_buf.getvalue()
+
+
+def _compose_radar(
+    base_tiles: Sequence[Tile],
+    radar_tiles: Sequence[Tile],
+    xf: float,
+    yf: float,
+    cx: int,
+    cy: int,
+    width: int,
+    height: int,
+    radar_ts: int,
+    tz_name: str,
+    label_tiles: Sequence[Tile] = (),
+    theme: str = "light",
+) -> Tuple[bytes, bytes]:
+    rgb = _compose_radar_image(base_tiles, radar_tiles, xf, yf, cx, cy, width, height, radar_ts, tz_name, label_tiles, theme)
+    return _encode_png(rgb), encode_baseline_jpeg(rgb, quality=88)
+
+
+def _compose_radar_jpeg(
+    base_tiles: Sequence[Tile],
+    radar_tiles: Sequence[Tile],
+    xf: float,
+    yf: float,
+    cx: int,
+    cy: int,
+    width: int,
+    height: int,
+    radar_ts: int,
+    tz_name: str,
+    label_tiles: Sequence[Tile] = (),
+    theme: str = "light",
+) -> Tuple[Any, bytes]:
+    rgb = _compose_radar_image(base_tiles, radar_tiles, xf, yf, cx, cy, width, height, radar_ts, tz_name, label_tiles, theme)
+    return rgb, encode_baseline_jpeg(rgb, quality=88)
 
 
 @dataclass
 class _Render:
-    png: bytes
+    image: Any
     jpeg: bytes
     ts: float
     ttl: float
+    png: Optional[bytes] = None
 
 
 class RadarRenderer:
@@ -247,8 +286,6 @@ class RadarRenderer:
             return (ox, oy, cached)
         tile = await self._fetch_tile(client, url, ox, oy, label)
         if tile is not None:
-            if len(self._base_tiles) >= BASE_TILE_CACHE_MAX:
-                self._base_tiles.clear()
             self._base_tiles[url] = tile[2]
         return tile
 
@@ -321,8 +358,8 @@ class RadarRenderer:
             label_tiles = [t for t in fetched[n : 2 * n] if t is not None]
             radar_tiles = [t for t in fetched[2 * n :] if t is not None]
 
-            png, jpeg = await asyncio.to_thread(
-                _compose_radar,
+            rgb, jpeg = await asyncio.to_thread(
+                _compose_radar_jpeg,
                 base_tiles,
                 radar_tiles,
                 xf,
@@ -342,7 +379,7 @@ class RadarRenderer:
                 if complete
                 else min(INCOMPLETE_CACHE_SECONDS, float(self.settings.radar_refresh_seconds))
             )
-            self._renders[theme] = _Render(png=png, jpeg=jpeg, ts=now, ttl=ttl)
+            self._renders[theme] = _Render(image=rgb, jpeg=jpeg, ts=now, ttl=ttl)
             if not complete:
                 LOGGER.warning(
                     "Radar render incomplete (%s: base=%d/%d, labels=%d/%d, radar=%d/%d); caching for %.0fs",
@@ -352,7 +389,10 @@ class RadarRenderer:
     async def render_png(self, force: bool = False, theme: str = "light") -> bytes:
         theme = theme if theme in THEMES else "light"
         await self._refresh(theme, force=force)
-        return self._renders[theme].png
+        render = self._renders[theme]
+        if render.png is None:
+            render.png = await asyncio.to_thread(_encode_png, render.image)
+        return render.png
 
     async def render_jpeg(self, force: bool = False, theme: str = "light") -> bytes:
         theme = theme if theme in THEMES else "light"

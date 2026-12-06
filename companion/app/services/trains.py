@@ -4,16 +4,19 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.services._common import LazyHttpClient
+from app.services._common import LazyHttpClient, SingleFlightCache, in_time_window
 from app.services.darwin import parse_service
+
+LOGGER = logging.getLogger(__name__)
 
 RTT_AUTH_URL = "https://data.rtt.io/api/get_access_token"
 RTT_LOCATION_URL = "https://data.rtt.io/rtt/location"
@@ -73,16 +76,11 @@ class TrainRow:
 
 def is_within_active_hours(now_local: datetime, start_hhmm: str, end_hhmm: str) -> bool:
     """Supports normal daytime windows (06:00-23:00) and overnight windows."""
-    sh, sm = (int(x) for x in start_hhmm.split(":"))
-    eh, em = (int(x) for x in end_hhmm.split(":"))
-    cur = now_local.hour * 60 + now_local.minute
-    start = sh * 60 + sm
-    end = eh * 60 + em
-    if start == end:
-        return True
-    if start < end:
-        return start <= cur < end
-    return cur >= start or cur < end
+    return in_time_window(now_local.hour * 60 + now_local.minute, start_hhmm, end_hhmm, invalid_default=True)
+
+
+def _operator_filter(operators: str) -> Set[str]:
+    return {x.strip().upper() for x in operators.split(",") if x.strip()} if operators != "all" else set()
 
 
 def _parse_iso_to_local(raw: Optional[str], tz: ZoneInfo) -> Optional[datetime]:
@@ -110,7 +108,7 @@ def parse_rtt_services(
     """Parse Realtime Trains next-gen /rtt/location JSON into ordered TrainRows."""
     tz = ZoneInfo(tz_name)
     now_local = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
-    op_filter = {x.strip().upper() for x in operators.split(",") if x.strip()} if operators != "all" else set()
+    op_filter = _operator_filter(operators)
 
     services = payload.get("services") or []
     running: List[Tuple[float, TrainRow]] = []
@@ -228,7 +226,7 @@ def parse_ldb_services(
     """
     tz = ZoneInfo(tz_name)
     now_local = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
-    op_filter = {x.strip().upper() for x in operators.split(",") if x.strip()} if operators != "all" else set()
+    op_filter = _operator_filter(operators)
     is_dep = mode != "arrivals"
 
     running: List[Tuple[float, TrainRow]] = []
@@ -258,23 +256,13 @@ def parse_ldb_services(
     return order_rows(running, cancelled_rows)
 
 
-def _header_ci(headers: Dict[str, str], name: str) -> Optional[str]:
-    target = name.lower()
-    for key, value in headers.items():
-        if key.lower() == target:
-            return value
-    return None
-
-
 class RealtimeTrainsClient:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._access_token: str = ""
         self._token_expiry: float = 0.0
         self._backoff_until: float = 0.0
-        self._cache: Optional[Dict[str, Any]] = None
-        self._cache_ts: float = 0.0
-        self._lock: Optional[asyncio.Lock] = None
+        self._cache = SingleFlightCache[Dict[str, Any]]()
         self._http = LazyHttpClient(timeout=8.0)
 
     async def aclose(self) -> None:
@@ -324,66 +312,64 @@ class RealtimeTrainsClient:
             return bool(self.settings.raildata_api_key)
         return bool(self.settings.rtt_refresh_token)
 
-    async def _fetch_raildata(self, client: Any) -> Tuple[int, List[TrainRow], Dict[str, str]]:
-        url = f"{self.settings.raildata_board_url.rstrip('/')}/{self.settings.rtt_station_crs}"
+    def _raildata_url(self) -> str:
+        base = self.settings.raildata_board_url.rstrip("/")
+        if self.settings.rtt_board_mode == "arrivals" and base.endswith("/GetDepartureBoard"):
+            base = f"{base[: -len('/GetDepartureBoard')]}/GetArrivalBoard"
+        return f"{base}/{self.settings.rtt_station_crs}"
+
+    async def _fetch_raildata(self, client: Any) -> Tuple[int, List[TrainRow], Mapping[str, str]]:
         resp = await client.get(
-            url,
+            self._raildata_url(),
             params={"numRows": "10", "timeWindow": "120"},
             headers={"x-apikey": self.settings.raildata_api_key},
         )
         if resp.status_code != 200:
-            return resp.status_code, [], dict(resp.headers)
+            return resp.status_code, [], resp.headers
         rows = parse_ldb_services(
             resp.json(),
             mode=self.settings.rtt_board_mode,
             operators=self.settings.rtt_operators,
             tz_name=self.settings.app_timezone,
         )
-        return 200, rows, dict(resp.headers)
+        return 200, rows, resp.headers
 
     async def get_board(self, force: bool = False) -> Dict[str, Any]:
-        now = time.time()
-        tz = ZoneInfo(self.settings.app_timezone)
-        now_local = datetime.now(timezone.utc).astimezone(tz)
-
         if not self._configured():
             return self._format_board([], "unconfigured")
 
         # Active hours only protect Realtime Trains' tight free quota; the Rail Data Marketplace board polls all day.
-        if self.provider == "rtt" and not is_within_active_hours(
-            now_local, self.settings.rtt_active_start, self.settings.rtt_active_end
-        ):
-            return self._format_board([], "paused_outside_hours")
+        if self.provider == "rtt":
+            now_local = datetime.now(timezone.utc).astimezone(ZoneInfo(self.settings.app_timezone))
+            if not is_within_active_hours(now_local, self.settings.rtt_active_start, self.settings.rtt_active_end):
+                return self._format_board([], "paused_outside_hours")
 
+        now = time.time()
+        ttl = self.settings.rtt_refresh_seconds
         if now < self._backoff_until:
-            return self._cache or self._format_board([], "rate_limited")
+            return self._cache.value or self._format_board([], "rate_limited")
 
-        if not force and self._cache is not None and (now - self._cache_ts) < self.settings.rtt_refresh_seconds:
-            return self._cache
+        if not force and (cached := self._cache.fresh(ttl, now)) is not None:
+            return cached
 
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        async with self._lock:
+        async with self._cache.lock:
             now = time.time()
             if now < self._backoff_until:
-                return self._cache or self._format_board([], "rate_limited")
-            if not force and self._cache is not None and (now - self._cache_ts) < self.settings.rtt_refresh_seconds:
-                return self._cache
+                return self._cache.value or self._format_board([], "rate_limited")
+            if not force and (cached := self._cache.fresh(ttl, now)) is not None:
+                return cached
 
             try:
                 client = self._http()
                 if self.provider == "raildata":
                     status, rows, headers = await self._fetch_raildata(client)
                     if status == 429:
-                        retry_after = _parse_retry_after(_header_ci(headers, "retry-after"))
+                        retry_after = _parse_retry_after(headers.get("Retry-After"))
                         self._backoff_until = time.time() + max(60, retry_after)
-                        return self._cache or self._format_board([], "rate_limited")
+                        return self._cache.value or self._format_board([], "rate_limited")
                     if status != 200:
-                        return self._cache or self._format_board([], f"http_{status}")
-                    board = self._format_board(rows, "ok" if rows else "empty")
-                    self._cache = board
-                    self._cache_ts = now
-                    return board
+                        return self._cache.value or self._format_board([], f"http_{status}")
+                    return self._cache.store(self._format_board(rows, "ok" if rows else "empty"), now)
                 token = await self._ensure_access_token(client)
                 resp = await client.get(
                     RTT_LOCATION_URL,
@@ -397,7 +383,7 @@ class RealtimeTrainsClient:
                 if resp.status_code == 429:
                     retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
                     self._backoff_until = time.time() + max(60, retry_after)
-                    return self._cache or self._format_board([], "rate_limited")
+                    return self._cache.value or self._format_board([], "rate_limited")
                 if resp.status_code == 204:
                     board = self._format_board([], "empty")
                 else:
@@ -408,9 +394,8 @@ class RealtimeTrainsClient:
                         operators=self.settings.rtt_operators,
                         tz_name=self.settings.app_timezone,
                     )
-                    board = self._format_board(rows, "ok")
-                self._cache = board
-                self._cache_ts = now
-                return board
-            except Exception:
-                return self._cache or self._format_board([], "error")
+                    board = self._format_board(rows, "ok" if rows else "empty")
+                return self._cache.store(board, now)
+            except Exception as exc:
+                LOGGER.warning("train board fetch failed (%s): %s", self.provider, exc)
+                return self._cache.value or self._format_board([], "error")

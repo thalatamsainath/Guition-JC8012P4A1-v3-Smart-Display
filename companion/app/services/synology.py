@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.services._common import average_drive_temperature, to_float
+from app.services._common import LazyHttpClient, average_drive_temperature, to_float
 
 TB = 1_000_000_000_000  # DSM's Storage Manager reports decimal TB
 # DSM 7 refuses logins for arbitrary session names with error 402; "webui" is what DSM's own UI uses.
@@ -77,6 +77,10 @@ class DsmClient:
         self.username = username
         self.password = password
         self.verify_tls = verify_tls
+        self._http = LazyHttpClient(verify=verify_tls, timeout=8.0)
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
 
     @property
     def configured(self) -> bool:
@@ -125,20 +129,16 @@ class DsmClient:
             pass
 
     async def storage_stats(self) -> Dict[str, Any]:
-        import httpx
-
-        async with httpx.AsyncClient(verify=self.verify_tls, timeout=8.0) as client:
-            info, sid = await self._session(client)
-            try:
-                data = await self._call(client, info, "SYNO.Storage.CGI.Storage", "load_info", sid=sid, max_version=1)
-            finally:
-                await self._logout(client, info, sid)
+        client = self._http()
+        info, sid = await self._session(client)
+        try:
+            data = await self._call(client, info, "SYNO.Storage.CGI.Storage", "load_info", sid=sid, max_version=1)
+        finally:
+            await self._logout(client, info, sid)
         return parse_storage_info(data)
 
     async def shutdown(self) -> None:
-        import httpx
-
-        async with httpx.AsyncClient(verify=self.verify_tls, timeout=8.0) as client:
-            info, sid = await self._session(client)
-            # No logout: the NAS is going down and may drop the connection mid-reply.
-            await self._call(client, info, "SYNO.Core.System", "shutdown", sid=sid, max_version=1)
+        client = self._http()
+        info, sid = await self._session(client)
+        # No logout: the NAS is going down and may drop the connection mid-reply.
+        await self._call(client, info, "SYNO.Core.System", "shutdown", sid=sid, max_version=1)

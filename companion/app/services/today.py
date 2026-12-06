@@ -11,7 +11,6 @@ don't hammer Home Assistant.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import time
@@ -20,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.services._common import to_float, truncate
+from app.services._common import SingleFlightCache, compact_text, in_time_window, to_float
 from app.services.ha_ws import HomeAssistantWS
 
 LOGGER = logging.getLogger(__name__)
@@ -61,8 +60,7 @@ CONDITION_NAMES = {
 # ---------------------------------------------------------------- helpers
 
 def _short(text: Any, n: int = TEXT_MAX) -> str:
-    text = " ".join(str(text or "").split())
-    return truncate(text, n)
+    return compact_text(text, n)
 
 
 def _strip_markdown(text: str) -> str:
@@ -365,16 +363,12 @@ def build_notes(notes: Iterable[Dict[str, Any]], now: datetime, tz: ZoneInfo) ->
 # ---------------------------------------------------------------- glance lines
 
 def in_windows(now: datetime, windows: str) -> bool:
+    cur = now.hour * 60 + now.minute
     for part in windows.split(","):
         if "-" not in part:
             continue
-        a, b = (p.strip() for p in part.split("-", 1))
-        try:
-            start = datetime.strptime(a, "%H:%M").time()
-            end = datetime.strptime(b, "%H:%M").time()
-        except ValueError:
-            continue
-        if start <= now.time() <= end:
+        start_str, end_str = (p.strip() for p in part.split("-", 1))
+        if in_time_window(cur, start_str, end_str, inclusive_end=True, invalid_default=False):
             return True
     return False
 
@@ -415,24 +409,19 @@ class TodayService:
         self.settings = settings
         self.rail = rail
         self.tz = ZoneInfo(settings.app_timezone)
-        self._cache: Optional[Tuple[float, Dict[str, Any]]] = None
-        self._lock: Optional[asyncio.Lock] = None
+        self._cache = SingleFlightCache[Dict[str, Any]]()
 
     @property
     def configured(self) -> bool:
         return bool(self.settings.ha_token)
 
     async def get(self, force: bool = False) -> Dict[str, Any]:
-        if not force and self._cache and time.time() - self._cache[0] < CACHE_S:
-            return self._cache[1]
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        async with self._lock:
-            if not force and self._cache and time.time() - self._cache[0] < CACHE_S:
-                return self._cache[1]
-            data = await self._build()
-            self._cache = (time.time(), data)
-            return data
+        if not force and (cached := self._cache.fresh(CACHE_S)) is not None:
+            return cached
+        async with self._cache.lock:
+            if not force and (cached := self._cache.fresh(CACHE_S)) is not None:
+                return cached
+            return self._cache.store(await self._build())
 
     async def _build(self) -> Dict[str, Any]:
         s = self.settings
@@ -445,7 +434,7 @@ class TodayService:
             states = {e["entity_id"]: e for e in await sess.call({"type": "get_states"})}
             sun_attrs = (states.get("sun.sun") or {}).get("attributes") or {}
 
-            weather = s.today_weather_entity or next((e for e in states if e.startswith("weather.")), "")
+            weather = s.today_weather_entity or next((e for e in sorted(states) if e.startswith("weather.")), "")
             if weather in states:
                 # Each forecast type on its own: an integration without hourly still gets the week (and vice versa).
                 forecasts: Dict[str, List[Dict[str, Any]]] = {}
