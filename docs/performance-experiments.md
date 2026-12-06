@@ -7,7 +7,7 @@ Measured optimization log for the **Guition JC8012P4A1 v3** homelab dashboard. E
 - **Board:** Guition JC8012P4A1 v3 (ESP32-P4 rev3.2 @ 400 MHz, 16 MB Flash, 32 MB Hex PSRAM @ 250 MHz — 200 MHz through #11, ESP32-C6 Wi-Fi via SDIO `esp32_hosted`)
 - **Display:** 10.1" 800×1280 MIPI-DSI (`JD9365`, `JC8012P4A1-V2`), rotated 90° to 1280×800 landscape (`color_depth: 16`, RGB565)
 - **Software:** ESPHome `2026.11.1`, ESP-IDF `5.5.6`, LVGL 9, `-O2` (`compiler_optimization: PERF`), `buffer_size: 12%` (250 KB internal SRAM draw buffer)
-- **Benchmark:** Diagnostic button `Benchmark Redraw` from the optional package [`esphome/packages/benchmark_redraw.yaml`](../esphome/packages/benchmark_redraw.yaml) (uncomment `benchmark:` under `packages:` in `guition-hub.yaml`). It switches to the Home tile, invalidates the full 1280×800 screen 5 times in a row and reports the average plus a `draw` / `flush` split. The experiments below were run with an earlier, finer instrumentation that split `flush` into `rotate` and `copy` and counted bands per path; that code was removed to keep production builds lean. The always-on `Display Rotation` sensor still counts PPA vs CPU bands and PPA timeouts.
+- **Benchmark:** Diagnostic buttons from the optional package [`esphome/packages/benchmark_redraw.yaml`](../esphome/packages/benchmark_redraw.yaml) backed by [`esphome/lvgl_bench.h`](../esphome/lvgl_bench.h) (uncomment `benchmark:` under `packages:` in `guition-hub.yaml`). `Benchmark Redraw` switches to the Home tile, invalidates 1280×800 5 times in a row, and reports `draw` / `flush` plus cycle-counted blend splits (`solid`, `opa`, 4-bucket `mask` width breakdown `<8` / `8..15` / `16..31` / `>=32`, `img`). `Benchmark Pages` sweeps all 6 tiles, `Benchmark Page` switches pages cleanly via `page_slide::go_to()`, and `Benchmark Dirty Regions` monitors live invalidations and partial vs. full redraws over a 16 s window. The always-on `Display Rotation` sensor also counts PPA vs. CPU bands and PPA timeouts.
 - **Settling caveat:** Benchmarking ~6 s after an OTA reboot (before Home Assistant populates all Home card labels/states) reads **~2–3 ms faster** than the fully populated Home screen (~20–30 s after boot). Settled post-HA timings are noted explicitly below.
 
 ---
@@ -32,6 +32,8 @@ Measured optimization log for the **Guition JC8012P4A1 v3** homelab dashboard. E
 | 13 | Core 0 snapshot page-slide compositor (`page_slide.h`, DMA2D M2M 128B) | `2 × 2.0 MB` PSRAM snapshots | **60.0 fps** *(10.8–11.6 ms blit/f)* | **0.0 ms** *(during slide)* | **0.0 ms** | **11.0 ms** *(DMA2D 0°)* | **Kept (Live)** |
 | 14 | Core 0 async JSON worker (`async_http.h`, removed blocking `http_request`) | `16 KB` PSRAM rx buf (6 slots originally; now 8 with Today & Health) | **0 ms UI stall** *(1,261 ms cold `/api/homelab`, 248 ms Transit on Core 0)* | — | — | — | **Kept (Live)** |
 | 15 | `kodediy/kode-sdk` `sdkconfig` pass (`SPIRAM_MEMTEST=n`, flash yield 10ms/5t, `LV_COLOR_MIX_ROUND_OFS=128`) | `1 × 250 KB` SRAM | **Faster boot + smoother flash writes** | — | — | — | **Kept (Live)** *(reverted `ONLY_IF_NECESSARY`; `DFLT_TASK_FROM_SPIRAM` re-enabled later)* |
+| 16 | PIE 128-bit SIMD masked & translucent blend exploration ([`lvgl_pie_blend.h`](../esphome/lvgl_pie_blend.h)) | `1 × 250 KB` SRAM (8 bands) | **57.4 ms** (57.1) *(vs 59.4 off; v1 60.5 / v2 58.3)* | **43.5 ms** *(blend 10.0)* | **13.9 ms** | **0.0 ms** | **Partial keep** *(kept solid + `fill_opa_pie`; dropped masked PIE)* |
+| 17 | Tight LVGL dirty-region invalidations & partial redraws | `16 s` live dirty windows | **61 ms refr** *(was 419 ms on Home→Homelab)* | — | **3 → 1 full** | **4.21 → 1.03 Mpx** | **Kept (Live)** |
 
 **Net result:** Full-screen Home redraw dropped from **152.9 ms → 45.8 ms** settled (best **45.2 ms**, **~3.3× faster**), page transitions jumped from **18.6–25.9 fps → locked 60.0 fps** across the 6-page dashboard via Core 0 DMA2D M2M snapshot compositing, and **all** companion HTTP image and JSON requests (**~659 ms** camera fetch, **1,261 ms** cold `/api/homelab` fetch, **248–374 ms** Transit fetch, **~3.6 ms** HW JPEG live video) now run completely off `loopTask` on Core 0 with **0 HTTP stall warnings**.
 
@@ -209,10 +211,59 @@ Audited all 26 repositories in `kodediy` (`kode-sdk` and `KodeOS`, targeting ESP
   - Auditing `kode-sdk/components/kdrv/radio/src/kdrv_radio.c` (`radio_c5_decide()`) explained why it works for Kode: they still hard-reset their C5 in C on every normal boot, and only skip the reset during controlled `kodeOS ↔ app` handovers by cleanly parking the slave (`esp_hosted_deinit()` + custom `kode_slave_c5` firmware) and writing a magic handover note to an LP/RTC scratch register. Stock ESPHome `App.safe_reboot()` has no slave-parking protocol, so `ALWAYS` reset must be kept.
   - Note: `CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM: "y"` was later re-enabled on its own in [`hardware_jc8012p4a1_v3.yaml`](../esphome/packages/hardware_jc8012p4a1_v3.yaml) to keep `esp_hosted` task stacks out of internal SRAM (even though DIRAM fragmentation still prevents allocating two contiguous `160 KB` SRAM ping-pong draw buffers).
 
+### 16. Expanding ESP32-P4 PIE 128-bit SIMD to Masked & Translucent Blends (Partial Keep)
+
+To test whether ESP32-P4 PIE (`xesppie` 128-bit SIMD) could accelerate the remaining `~7.9 ms` of masked blends (text glyphs and rounded-corner strips) and translucent unmasked fills, [`esphome/lvgl_bench.h`](../esphome/lvgl_bench.h) was extended to split `lv_draw_sw_blend_color_to_rgb565` into four mask-width buckets (`<8`, `8..15`, `16..31`, `>=32`) plus `opa` and `img`.
+
+- **Settled Home baseline on current 6-page UI (`192.168.1.50`, Light theme, `Sage` accent):**
+  - **PIE ON (solid only):** `57.3 ms` avg (best `57.2 ms`) | `draw 43.5 ms (76%)`, `flush 13.9 ms (24%)` | `blend=10.0 ms` (`solid=2.1 ms` [65/f, 1.58 Mpx], `opa=0.0 ms`, `mask_all=7.9 ms`, `img=0.0 ms`) | `non-blend=33.5 ms`.
+  - **PIE OFF:** `59.6 ms` avg (best `59.3 ms`) | `draw 45.7 ms`, `flush 13.9 ms` (`solid=4.2 ms`, `mask_all=7.8 ms`).
+  - **Mask bucket split (baseline PIE ON):** `<8 = 0.34 ms` (153/f, 0.007 Mpx) | `8..15 = 1.77 ms` (385/f, 0.044 Mpx) | `16..31 = 0.49 ms` (51/f, 0.015 Mpx) | `>=32 = 5.26 ms` (2,751/f, 0.510 Mpx).
+
+| Variant (`lvgl_pie_blend.h`) | Home Avg / Best | Draw | Solid | `<8 px` | `8..15 px` | `16..31 px` | `>=32 px` | `mask_all` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Baseline** (PIE solid + LVGL mask) | **57.3 ms** (57.2) | 43.5 ms | 2.1 ms | 0.34 ms | 1.77 ms | 0.49 ms | **5.26 ms** | 7.9 ms |
+| **v1** (8-px PIE `QACC` mask `w>=16` + IRAM scalar `<16`) | 60.5 ms | — | — | 0.42 ms | 2.15 ms | 0.59 ms | 8.20 ms | — |
+| **v2** (QACC-free `0xFF`-burst PIE `w>=32` + LVGL `<32`) | 58.3 ms | — | — | — | — | — | 6.26 ms *(vs 5.23 ms off)* | — |
+| **Final kept (PIE ON, post Track A+B)** | **57.4 ms** (57.1) | **43.5 ms** | **2.1 ms** | 0.33 ms | 1.79 ms | 0.50 ms | 5.28 ms | 7.9 ms |
+| **Final kept (PIE OFF, same build)** | **59.4 ms** (59.2) | 45.5 ms | 4.2 ms | 0.33 ms | 1.78 ms | 0.49 ms | 5.24 ms | 7.8 ms |
+
+*(Bonus double-draw observation while Nightstand overlay covered Home (`3.17 Mpx` solid): PIE OFF `87.7 ms` [`solid 8.5 ms`] → PIE ON `83.4 ms` [`solid 4.2 ms`, **−4.3 ms**].)*
+
+- **Why masked PIE lost on this UI:**
+  - `67%` of masked blend time (`5.26 / 7.9 ms`) is in `w >= 32` across **2,751 `h=1` rounded-corner scanline strips/frame** averaging ~185 px. Head alignment (`0..7 px`), unaligned `m64` mask loads, and per-call setup overhead cost more than the saved stores over ~150 solid interior pixels in fast internal SRAM (`+1.00–2.94 ms` slower than LVGL's scalar `mask32` loop).
+  - `22%` (`1.77 / 7.9 ms`) is `w = 8..15` glyphs (`385/f`, ~10×11 px), where anti-aliased edges dominate and LVGL's `-O2` scalar loop wins cleanly (`1.77` vs `2.15 ms`).
+- **What was kept in [`esphome/lvgl_pie_blend.h`](../esphome/lvgl_pie_blend.h):**
+  - 4× unrolled 128-bit PIE solid fill (`esp.vldbc.16.ip` + `esp.vst.128.ip`, `4.2 → 2.1 ms`).
+  - 8-pixel PIE `QACC` RB+G unsigned MAC translucent fill (`fill_opa_pie` for `mask == nullptr && opa < LV_OPA_MAX`), using `esp.srcmb.u16.qacc` shift `5` (`opa_pie=ok` verified within `≤ 1` LSB at boot/toggle via `self_test()`).
+  - All `mask != nullptr` calls delegate straight back to LVGL's `lv_draw_sw_blend_color_to_rgb565(dsc)`.
+- **Full 6-page sweep (`Benchmark Pages`, PIE ON after Track A+B):** Today **47 ms**, Home **56 ms**, Homelab **49 ms**, Music **33 ms**, Transit **28 ms**, Cameras **30 ms** (native LVGL slides `17 / 17 / 22 / 29 / 30 / 21 fps`; production transitions stay locked at **60.0 fps** via `page_slide.h`).
+
+### 17. Tight LVGL Dirty-Region Invalidations & Partial Redraws (Kept)
+
+Using the `16 s` `Benchmark Dirty Regions` hook in [`esphome/lvgl_bench.h`](../esphome/lvgl_bench.h), live invalidations were audited across transitions and idle windows. On the baseline panel, sliding from **Home → Homelab** triggered **3 full-screen 1280×800 redraws (4.21 Mpx / 419 ms total `refr`)**: (1) `page_slide` offscreen `snap_b` render (`54.0 ms`), (2) `page_slide::poll_timer_cb` invalidating the entire active screen on landing (`58.5 ms`), and (3) `homelab.yaml` `pve_apply` issuing >32 unguarded setter calls in one 16 ms tick—overflowing LVGL's `LV_INV_BUF_SIZE = 32` buffer and promoting the entire refresh to a **1280×800 full redraw (`88.3 ms`)**.
+
+| 16 s Window (`192.168.1.50`) | Before (Track B) | After (Track B) | Delta |
+|---|---|---|---|
+| **Home → Homelab slide** | `20 f`: **3 full** / 17 partial, **4.21 Mpx** (avg 211 kpx/f), **419 ms** `refr` *(max 88.3 ms / 1.024 Mpx)* | `3 f`: **1 full** / 2 partial, **1.03 Mpx** (avg 344 kpx/f), **61 ms** `refr` | **3 → 1 full**, **−85%** frames, **−75.5%** px, **−85.4%** `refr` ms |
+| **Homelab idle** *(captures 15 s poll)* | `2 f`: 0 full / 2 partial, 0.05 Mpx (avg 27 kpx/f), 18 ms `refr` *(missed 15 s poll edge)* | `3 f`: **0 full** / 3 partial, **0.02 Mpx** (avg 8 kpx/f), **13 ms** `refr` | **0 full** through live `pve_apply` poll (**avg 4.3 ms/frame**) |
+| **Today idle** | `1 f`: 0 full / 1 partial, 0.07 Mpx (avg 65 kpx/f), 10 ms `refr` | `0 f`: **0 full / 0 partial, 0.00 Mpx, 0 ms `refr`** | Zero spurious redraws |
+| **Home idle** | `1 f`: 0 full / 1 partial, 0.02 Mpx (avg 21 kpx/f), 5 ms `refr` | `0 f`: **0 full / 0 partial, 0.00 Mpx, 0 ms `refr`** | Zero spurious redraws |
+
+- **Implemented dirty-region fixes:**
+  1. **Post-slide bounding box & content-strip drag render ([`esphome/lvgl_rotation.h`](../esphome/lvgl_rotation.h), [`esphome/page_slide.h`](../esphome/page_slide.h)):** Replaced the boolean `dirty_while_paused` flag with a tight union bounding box (`paused_dirty_area`) so slide landing only calls `lv_inv_area(disp, &dirty)` instead of `lv_obj_invalidate(scr)` (eliminating the `58.5 ms` post-slide full redraw); offscreen `snap_b` drag renders now invalidate only `{0, TOPBAR_W, st.fb_h - 1, st.fb_w - 1}`.
+  2. **Per-row partial `esp_cache_msync` on CPU rotation fallback ([`esphome/lvgl_rotation.h`](../esphome/lvgl_rotation.h)):** Small partial bands (`height * 2 < dpi_w && width <= 128`) sync only `[x1, x1 + height)` per touched portrait row instead of full 800-px rows (Homelab partial refreshes averaged **4.3 ms**).
+  3. **Change-checked LVGL style & label helpers ([`esphome/panel_label.h`](../esphome/panel_label.h)):** Extended `panel_label` with equality-checked `set_opa`, `set_bg_opa`, `set_border_color`, `set_border_width`, and `lv_color_t` overloads alongside `set_text` / `set_text_color` / `set_bg_color`, then converted high-churn scripts and entity handlers across [`esphome/packages/homelab.yaml`](../esphome/packages/homelab.yaml) (`pve_apply`, `nas_power_refresh`, `nas_shutdown_armed`, 24-bar `ha_rack_power_day` — eliminating the `88.3 ms` `LV_INV_BUF_SIZE=32` overflow), [`tools/ui/gen_home.py`](../tools/ui/gen_home.py), [`tools/ui/gen_rail_page.py`](../tools/ui/gen_rail_page.py), [`esphome/net_panel.h`](../esphome/net_panel.h), and [`esphome/packages/network_settings.yaml`](../esphome/packages/network_settings.yaml).
+  4. **Today & Rail payload/section caching ([`esphome/today_page.h`](../esphome/today_page.h), [`esphome/guition-hub.yaml`](../esphome/guition-hub.yaml), [`esphome/packages/ui_theme_shell.yaml`](../esphome/packages/ui_theme_shell.yaml), [`tools/ui/gen_rail_page.py`](../tools/ui/gen_rail_page.py)):** Split `today_page::apply` with per-section FNV-1a hashes (hourly, week, calendar, to-do, notifications) and added `apply_or_defer()` / `flush_pending()` so background `/api/today` polls defer DOM rebuilds while `tile_today` is off-screen; added FNV-1a body hashing, single-pass `border_width`, and guarded `lv_obj_update_layout(rail_due)` in `rail_apply_board`.
+  5. **Settings > Advanced 1 Hz loop fix ([`esphome/packages/panel_settings.yaml`](../esphome/packages/panel_settings.yaml)):** Throttled `set_rot_val` (`lvgl_rotation::status()`) updates to switch changes or `>= 10 s` so live band counters no longer re-trigger a 1 Hz redraw of themselves.
+  6. **Fixed dynamic label widths (preventing `LV_SIZE_CONTENT` parent/screen relayout cascades):** `topbar_clock` (`72 px`) & `topbar_temp` (`66 px`) in `ui_theme_shell.yaml`, `today_clock` (`310 px`) in `page_0_today.yaml`, `hl_pve_cpu` (`136 px`) in `gen_homelab.py`, `cam_time_pill` (`112 px`) / `cam_time_lbl` (`84 px`) in `page_5_scrypted.yaml`, `music_elapsed_lbl` / `music_duration_lbl` (`56 px`) in `gen_music_page.py`, `clean_countdown_lbl` (`140 px`) in `overlay_clean.yaml`, and `conn_comp_sub` (`height: 24`) in `overlay_connections.yaml`.
+  7. **Image & flip-clock guards ([`esphome/guition-hub.yaml`](../esphome/guition-hub.yaml), [`esphome/htc_flip_clock.h`](../esphome/htc_flip_clock.h)):** Gated `radar_img_widget` `lv_image_set_src()` on `radar_changed`, replaced `lv_obj_align` in flip animation ticks with `lv_obj_set_y`, guarded `lv_obj_set_style_radius()`, and early-returned on unchanged `set_light()`.
+- **Visual verification:** Live `/screen.jpg` captures inspected on **Home**, **Homelab**, and **Today** showed crisp rendering with zero text clipping or visual artifacts.
+
 ## Hardware & Framework Findings (Evaluated & Intentionally Skipped)
 
 - **LVGL `LV_USE_PPA` draw unit:** Disabled in ESPHome and unsuitable for this UI—its `lv_draw_ppa_fill` rejects rounded corners (`radius != 0`) and has an `opa <= LV_OPA_MAX` bug in this LVGL build.
-- **LVGL RISC-V Vector (`riscv_v`) & masked PIE SIMD:** ESP32-P4 uses Espressif's proprietary PIE rather than RVV 1.0 (`CONFIG_LV_DRAW_SW_ASM_NONE=y`). Unmasked PIE 128-bit solid fill was implemented and kept in #12 (`3.8 → 1.8 ms`), while a masked PIE loop regressed `mask_w>=8` (`6.6 → 8.2 ms`) on narrow glyphs and was dropped.
+- **LVGL RISC-V Vector (`riscv_v`) & masked PIE SIMD:** ESP32-P4 uses Espressif's proprietary PIE rather than RVV 1.0 (`CONFIG_LV_DRAW_SW_ASM_NONE=y`). Unmasked PIE 128-bit solid fill (#12) and translucent `fill_opa_pie` (#16) were implemented and kept (`4.2 → 2.1 ms` solid on current Home UI), while multiple masked PIE loops regressed (`5.26 → 8.20 ms` in v1 and `6.26 ms` in v2 on `>=32 px` rounded-corner strips) and were dropped.
 - **Dual-core LVGL rendering:** Tested via local component and reverted (see #7).
 - **L2 cache PSRAM autoload (`Cache_Enable_L2_Cache_Autoload`):** Zero gain on the PPA path and caused a Core 1 panic when toggled from `execute_from_psram` code; reverted (see #11).
 - **Dual `2 × 160 KB` / `2 × 120 KB` SRAM ping-pong buffers:** DIRAM fragmentation prevents two contiguous 160 KB blocks (#12), and `2 × 120 KB` regressed from 17-band overhead (#4); reverted.
