@@ -77,4 +77,8 @@ inline lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
   return l;
 }
 
+inline lv_obj_t *label(lv_obj_t *parent, const std::string &text, const lv_font_t *font, uint32_t hex) {
+  return label(parent, text.c_str(), font, hex);
+}
+
 }  // namespace panel_label

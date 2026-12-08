@@ -72,7 +72,7 @@ font:
     id: font_hero
     size: 112
     bpp: 4
-    glyphs: ["0123456789:-"]
+    glyphs: ["0123456789:.-"]
   # Large bold digits for the HTC Sense Nightstand flip clock (11 glyphs only).
   - file: "gfonts://Outfit@500"
     id: font_flip_clock
@@ -96,7 +96,7 @@ font:
     id: font_material_icons
     size: 25
     bpp: 4
-    glyphs: ["\uE029", "\uE02B", "\uE04B", "\uE1DB", "\uE405", "\uE570", "\uE5CC", "\uE88A", "\uE0F0", "\uEA41", "\uF061", "\uEB3B", "\uEFFD", "\uE430", "\uEBDB", "\uEFD8", "\uE15B", "\uE145", "\uE8AC", "\uE037", "\uE32D", "\uE04D", "\uE050", "\uE03D", "\uE8B5", "\uE5D5", "\uE5C4", "\uE5CB", "\uE2C7", "\uE8B6", "\uE002", "\uF04E", "\uE034", "\uE412", "\uE8B8", "\uE5CD", "\uE63E", "\uE648", "\uE322", "\uE913", "\uE925", "\uE518", "\uE40A", "\uE88E", "\uE429", "\uE1AE", "\uEF44", "\uE5C8", "\uEB37", "\uE1C1", "\uEA0B", "\uE9E4", "\uE5CA", "\uE837", "\uE836", "\uF076", "\uE875", "\uE627", "\uE30D", "\uF053", "\uE1A7", "\uE1AA", "\uE1A9", "\uEB2F", "\uE897", "\uE328", "\uE1D8", "\uEBE1", "\uEBD6", "\uEBE4", "\uE73C", "\uE8F4", "\uE8F5", "\uEBBA", "\uE337", "\uE334", "\uE32C", "\uF01F", "\uE51E", "\uEB31", "\uE88B", "\uE202", "\uEBE3", "\uEBDF", "\uE047", "\uE872", "\uE878", "\uE834", "\uE835", "\uE7F4", "\uF02A", "\uF0FF", "\uEF55", "\uE9F4", "\uE9E0", "\uE5DB", "\uE5D8", "\uE838", "\uE335", "\uE9BA", "\uE8D7"]
+    glyphs: ["\uE029", "\uE02B", "\uE04B", "\uE1DB", "\uE405", "\uE570", "\uE5CC", "\uE88A", "\uE0F0", "\uEA41", "\uF061", "\uEB3B", "\uEFFD", "\uE430", "\uEBDB", "\uEFD8", "\uE15B", "\uE145", "\uE8AC", "\uE037", "\uE32D", "\uE04D", "\uE050", "\uE03D", "\uE8B5", "\uE5D5", "\uE5C4", "\uE5CB", "\uE2C7", "\uE8B6", "\uE002", "\uF04E", "\uE034", "\uE412", "\uE8B8", "\uE5CD", "\uE63E", "\uE648", "\uE322", "\uE913", "\uE925", "\uE518", "\uE40A", "\uE88E", "\uE429", "\uE1AE", "\uEF44", "\uE5C8", "\uEB37", "\uE1C1", "\uEA0B", "\uE9E4", "\uE5CA", "\uE837", "\uE836", "\uF076", "\uE875", "\uE627", "\uE30D", "\uF053", "\uE1A7", "\uE1AA", "\uE1A9", "\uEB2F", "\uE897", "\uE328", "\uE1D8", "\uEBE1", "\uEBD6", "\uEBE4", "\uE73C", "\uE8F4", "\uE8F5", "\uEBBA", "\uE337", "\uE334", "\uE32C", "\uF01F", "\uE51E", "\uEB31", "\uE88B", "\uE202", "\uEBE3", "\uEBDF", "\uE047", "\uE872", "\uE878", "\uE834", "\uE835", "\uE7F4", "\uF02A", "\uF0FF", "\uEF55", "\uE9F4", "\uE9E0", "\uE5DB", "\uE5D8", "\uE838", "\uE335", "\uE9BA", "\uE8D7", "\uE425", "\uE855", "\uE7F7"]
   # Small inline icons on Home: presence, humidity, radiator heating.
   - file: "https://raw.githubusercontent.com/google/material-design-icons/f7bd4f25f3764883717c09a1fd867f560c9a9581/font/MaterialIcons-Regular.ttf"
     id: font_icons_sm
@@ -108,7 +108,7 @@ font:
     id: font_icons_lg
     size: 48
     bpp: 4
-    glyphs: ["\uE002", "\uE019", "\uE034", "\uE037", "\uE044", "\uE045", "\uE04B", "\uE2C0", "\uE86C", "\uE63E", "\uE878", "\uE9F4"]
+    glyphs: ["\uE002", "\uE019", "\uE034", "\uE037", "\uE044", "\uE045", "\uE04B", "\uE2C0", "\uE86C", "\uE63E", "\uE878", "\uE9F4", "\uE855"]
   # Weather glyphs from Material Symbols (outlined: ESPHome uses the variable font's default instance), pinned.
   # The one weather icon set for Today, the Home chip and the Nightstand emblem; code points match weather_icons.h.
   - file: &wx_font "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/variablefont/MaterialSymbolsOutlined%5BFILL,GRAD,opsz,wght%5D.ttf"
@@ -375,8 +375,8 @@ lvgl:
             - button:
                 id: tab_btn_today
                 width: SIZE_CONTENT
-                pad_left: 14
-                pad_right: 14
+                pad_left: 11
+                pad_right: 11
                 height: 52
                 radius: 26
                 bg_opa: TRANSP
@@ -393,7 +393,7 @@ lvgl:
                   flex_align_main: CENTER
                   flex_align_cross: CENTER
                   flex_align_track: CENTER
-                  pad_column: 7
+                  pad_column: 6
                 on_click:
                   - script.execute:
                       id: nav_go_to_page
@@ -405,8 +405,8 @@ lvgl:
             - button:
                 id: tab_btn_home
                 width: SIZE_CONTENT
-                pad_left: 14
-                pad_right: 14
+                pad_left: 11
+                pad_right: 11
                 height: 52
                 radius: 26
                 bg_opa: TRANSP
@@ -424,8 +424,8 @@ lvgl:
             - button:
                 id: tab_btn_homelab
                 width: SIZE_CONTENT
-                pad_left: 14
-                pad_right: 14
+                pad_left: 11
+                pad_right: 11
                 height: 52
                 radius: 26
                 bg_opa: TRANSP
@@ -443,8 +443,8 @@ lvgl:
             - button:
                 id: tab_btn_music
                 width: SIZE_CONTENT
-                pad_left: 14
-                pad_right: 14
+                pad_left: 11
+                pad_right: 11
                 height: 52
                 radius: 26
                 bg_opa: TRANSP
@@ -462,8 +462,8 @@ lvgl:
             - button:
                 id: tab_btn_transit
                 width: SIZE_CONTENT
-                pad_left: 14
-                pad_right: 14
+                pad_left: 11
+                pad_right: 11
                 height: 52
                 radius: 26
                 bg_opa: TRANSP
@@ -481,8 +481,8 @@ lvgl:
             - button:
                 id: tab_btn_cameras
                 width: SIZE_CONTENT
-                pad_left: 14
-                pad_right: 14
+                pad_left: 11
+                pad_right: 11
                 height: 52
                 radius: 26
                 bg_opa: TRANSP
@@ -497,21 +497,46 @@ lvgl:
                   - label: { text: "\uE04B", text_font: font_material_icons }
                   - label: { text: "Cameras", text_font: font_sm }
 
-      # Live connectivity pill (Wi-Fi, Home Assistant). The companion runs as an HA add-on, so it has no icon of its
-      # own here; its health is still listed in the Connections popover that opens on tap.
+      # Circular Timer & Stopwatch button positioned symmetrically before the status pill.
       - button:
-          id: status_pill
+          id: timer_btn
           align: TOP_RIGHT
-          x: -110
+          x: -228
           y: 10
-          width: 148
+          width: 60
           height: 60
           radius: 30
           bg_color: ${ui_card}
           bg_opa: COVER
           border_width: 0
-          pad_left: 12
-          pad_right: 12
+          pressed:
+            bg_color: ${ui_pressed}
+            bg_opa: COVER
+          on_click:
+            - script.execute: open_timer
+          widgets:
+            - label:
+                id: topbar_timer_icon
+                text: "\uE425"
+                text_font: font_material_icons
+                text_color: ${ui_muted}
+                align: CENTER
+
+      # Live connectivity pill (Wi-Fi, Home Assistant). The companion runs as an HA add-on, so it has no icon of its
+      # own here; its health is still listed in the Connections popover that opens on tap.
+      - button:
+          id: status_pill
+          align: TOP_RIGHT
+          x: -108
+          y: 10
+          width: 108
+          height: 60
+          radius: 30
+          bg_color: ${ui_card}
+          bg_opa: COVER
+          border_width: 0
+          pad_left: 10
+          pad_right: 10
           pressed:
             bg_color: ${ui_pressed}
             bg_opa: COVER
@@ -624,11 +649,51 @@ lvgl:
                 long_mode: DOT
                 width: 396
 
+      # Floating countdown / stopwatch pill shown below the top bar while active and overlay is closed.
+      - button:
+          id: timer_live_pill
+          align: TOP_MID
+          y: 74
+          width: SIZE_CONTENT
+          height: 38
+          radius: 19
+          bg_color: ${ui_card}
+          bg_opa: COVER
+          border_width: 2
+          border_color: ${ui_peach}
+          pad_left: 14
+          pad_right: 16
+          hidden: true
+          pressed:
+            bg_color: ${ui_pressed}
+            bg_opa: COVER
+          on_click:
+            - script.execute: open_timer
+          layout:
+            type: FLEX
+            flex_flow: ROW
+            flex_align_main: CENTER
+            flex_align_cross: CENTER
+            flex_align_track: CENTER
+            pad_column: 8
+          widgets:
+            - label:
+                id: timer_live_icon
+                text: "\uE855"
+                text_font: font_material_icons
+                text_color: ${ui_accent_ink}
+            - label:
+                id: timer_live_lbl
+                text: ""
+                text_font: font_sm
+                text_color: ${ui_ink}
+
       - !include overlay_settings.yaml
       - !include overlay_connections.yaml
       - !include overlay_light_control.yaml
       - !include overlay_radiators.yaml
       - !include overlay_nightstand.yaml
+      - !include overlay_timer.yaml
       - !include overlay_clean.yaml
       - !include overlay_ota.yaml
 

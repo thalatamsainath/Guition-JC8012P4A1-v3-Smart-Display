@@ -1,0 +1,50 @@
+# Home Assistant Assist intent handlers for panel stopwatch & ringing-alarm voice commands.
+#
+# Copy to `/config/packages/guition_voice_stopwatch.yaml` and copy
+# `homeassistant/custom_sentences/en/guition_stopwatch.yaml` to `/config/custom_sentences/en/`.
+# Reload YAML / Restart Home Assistant after copying.
+
+intent_script:
+  GuitionStopwatchStart:
+    action:
+      - action: esphome.guition_homelab_hub_stopwatch_start
+    speech:
+      text: "Stopwatch started."
+
+  GuitionStopwatchPause:
+    action:
+      - action: esphome.guition_homelab_hub_stopwatch_pause
+      - delay:
+          milliseconds: 200
+    speech:
+      text: >-
+        {% set s = states('sensor.guition_homelab_hub_stopwatch') %}
+        {{ s if s not in ['unknown', 'unavailable'] else 'Stopwatch paused.' }}
+
+  GuitionStopwatchLap:
+    action:
+      - action: esphome.guition_homelab_hub_stopwatch_lap
+      - delay:
+          milliseconds: 200
+    speech:
+      text: >-
+        {% set s = states('sensor.guition_homelab_hub_stopwatch') %}
+        Lap recorded. {{ s if s not in ['unknown', 'unavailable'] else '' }}
+
+  GuitionStopwatchReset:
+    action:
+      - action: esphome.guition_homelab_hub_stopwatch_reset
+    speech:
+      text: "Stopwatch reset."
+
+  GuitionStopwatchStatus:
+    speech:
+      text: >-
+        {% set s = states('sensor.guition_homelab_hub_stopwatch') %}
+        {{ 'The stopwatch is idle.' if s in ['Idle', 'unknown', 'unavailable'] else 'Stopwatch: ' ~ s }}
+
+  GuitionTimerDismiss:
+    action:
+      - action: esphome.guition_homelab_hub_timer_dismiss
+    speech:
+      text: "Timer dismissed."

@@ -48,7 +48,7 @@ namespace detail {
 
 static const char *const TAG = "page_slide";
 constexpr int NUM_PAGES = 6;
-constexpr int NUM_MODALS = 11;
+constexpr int NUM_MODALS = 16;
 constexpr uint32_t CONTENT_X = 0;
 constexpr uint32_t CONTENT_W = 720;  // landscape y = 80..799
 constexpr uint32_t TOPBAR_X = 720;
@@ -852,7 +852,8 @@ inline void install(lv_obj_t *tv, std::initializer_list<lv_obj_t *> tiles, std::
   auto &st = detail::state();
   if (st.installed) return;
   if (tiles.size() != detail::NUM_PAGES || modals.size() > detail::NUM_MODALS) {
-    ESP_LOGE(detail::TAG, "Invalid slide page or modal list");
+    ESP_LOGE(detail::TAG, "Invalid slide page (%u) or modal (%u > %d) list",
+             static_cast<unsigned>(tiles.size()), static_cast<unsigned>(modals.size()), detail::NUM_MODALS);
     return;
   }
   st.tv = tv;
@@ -924,6 +925,7 @@ inline void install(lv_obj_t *tv, std::initializer_list<lv_obj_t *> tiles, std::
 
 inline std::string last_stats() {
   auto &st = detail::state();
+  if (!st.installed) return "disabled";
   char stats[sizeof(st.stats_buf)];
   portENTER_CRITICAL(&st.stats_mux);
   std::memcpy(stats, st.stats_buf, sizeof(stats));

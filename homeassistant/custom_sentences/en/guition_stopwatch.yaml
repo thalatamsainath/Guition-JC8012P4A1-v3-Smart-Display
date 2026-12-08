@@ -1,0 +1,37 @@
+# Home Assistant Assist custom sentences for panel stopwatch & timer-alarm voice control.
+#
+# Copy to `/config/custom_sentences/en/guition_stopwatch.yaml` in Home Assistant alongside
+# `homeassistant/voice_stopwatch.yaml` in `/config/packages/`.
+# Standard voice timers ("Okay Nabu, set a timer for 5 minutes", "pause timer", "cancel timer")
+# work automatically once Assist sees FEATURE_TIMERS from the panel.
+
+language: "en"
+intents:
+  GuitionStopwatchStart:
+    data:
+      - sentences:
+          - "(start|resume|continue) [the] stopwatch"
+          - "start timing"
+  GuitionStopwatchPause:
+    data:
+      - sentences:
+          - "(pause|stop|halt) [the] stopwatch"
+  GuitionStopwatchLap:
+    data:
+      - sentences:
+          - "(lap|split) [the] stopwatch"
+          - "(record|mark|save|take) [a] lap"
+  GuitionStopwatchReset:
+    data:
+      - sentences:
+          - "(reset|clear|zero) [the] stopwatch"
+  GuitionStopwatchStatus:
+    data:
+      - sentences:
+          - "(what is|what's) [the] stopwatch [at]"
+          - "how long (has|is) [the] stopwatch [been running]"
+  GuitionTimerDismiss:
+    data:
+      - sentences:
+          - "(dismiss|stop|silence|quiet|clear) [the] timer [alarm|ringing]"
+          - "stop ringing"

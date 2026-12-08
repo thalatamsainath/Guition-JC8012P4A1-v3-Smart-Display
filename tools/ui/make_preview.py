@@ -28,6 +28,7 @@ COPIED_HEADERS = (
     "sys_info.h",
     "weather_icons.h",
     "today_page.h",
+    "clock_tools.h",
 )
 STUB_HEADERS = ("async_image.h", "async_http.h", "page_slide.h")
 
@@ -84,6 +85,31 @@ stub_scripts = """  - id: open_nightstand_manual
   - id: open_conn_info
     then: []
   - id: close_conn_info
+    then: []
+  - id: open_timer
+    then: []
+  - id: close_timer
+    then: []
+  - id: timer_dismiss
+    then: []
+  - id: timer_snooze_1m
+    then: []
+  - id: timer_start_local
+    parameters: {seconds: int, name: std::string}
+    then: []
+  - id: timer_custom_step
+    parameters: {delta: int}
+    then: []
+  - id: timer_custom_start
+    then: []
+  - id: timer_tab_select
+    parameters: {tab: int}
+    then: []
+  - id: timer_sw_toggle
+    then: []
+  - id: timer_sw_lap
+    then: []
+  - id: timer_sw_reset
     then: []
   - id: conn_info_check_now
     then: []
@@ -444,7 +470,17 @@ theme_boot = """
               {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_md)->get_lv_font(),
                id(font_material_icons)->get_lv_font(), id(font_wx)->get_lv_font(), id(font_wx_drop)->get_lv_font()},
               [](const std::string &e, const std::string &u, bool d) { id(today_todo_set).execute(e, u, d); },
-              [](const std::string &n) { id(today_notif_dismiss).execute(n); });""" % ("true" if theme_dark else "false", accent_idx)
+              [](const std::string &n) { id(today_notif_dismiss).execute(n); });
+          clock_tools::init(
+              {id(timer_btn), id(topbar_timer_icon), id(timer_live_pill), id(timer_live_icon), id(timer_live_lbl),
+               id(timer_tab_btn_0), id(timer_tab_btn_1), id(timer_tab_view), id(sw_tab_view),
+               id(timer_ring_card), id(timer_ring_title), id(timer_ring_time), id(timer_custom_lbl),
+               id(timer_list), id(timer_empty),
+               id(sw_time_lbl), id(sw_lap_cur_lbl), id(sw_toggle_btn), id(sw_toggle_icon), id(sw_toggle_lbl),
+               id(sw_lap_btn), id(sw_reset_btn), id(sw_lap_list), id(sw_lap_empty)},
+              {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_md)->get_lv_font(),
+               id(font_lg)->get_lv_font(), id(font_material_icons)->get_lv_font()},
+              {[]() {}, []() {}, []() {}, []() {}});""" % ("true" if theme_dark else "false", accent_idx)
 sample = theme_boot + sample
 
 y = subs + f"""

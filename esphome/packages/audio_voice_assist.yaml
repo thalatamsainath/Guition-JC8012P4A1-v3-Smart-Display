@@ -83,6 +83,9 @@ media_player:
     announcement_pipeline:
       speaker: panel_speaker
       num_channels: 1
+    files:
+      - id: timer_done_sound
+        file: audio/timer_done.wav
 
 micro_wake_word:
   id: mww
@@ -93,6 +96,11 @@ micro_wake_word:
     - model: okay_nabu
   # Wake word detection stops after each "Okay Nabu" (ESPHome's default); voice_assistant on_end restarts it.
   on_wake_word_detected:
+    - if:
+        condition:
+          lambda: 'return clock_tools::is_ringing();'
+        then:
+          - script.execute: timer_dismiss
     - logger.log: {format: "Wake word detected: %s", args: ["wake_word.c_str()"], level: INFO}
     - voice_assistant.start:
         wake_word: !lambda 'return wake_word;'
@@ -119,6 +127,11 @@ voice_assistant:
   auto_gain: 31dBFS
   volume_multiplier: 2.0
   on_listening:
+    - if:
+        condition:
+          lambda: 'return clock_tools::is_ringing();'
+        then:
+          - script.execute: timer_dismiss
     - script.stop: hide_assist_pill
     - script.execute: panel_touch_wake
     - lvgl.widget.update:
@@ -197,6 +210,20 @@ voice_assistant:
     - script.execute:
         id: hide_assist_pill
         delay_ms: 3000
+  on_timer_started:
+    - lambda: 'clock_tools::on_voice_timer_started(timer.id, timer.name, timer.total_seconds, timer.seconds_left, timer.is_active, id(timer_open));'
+    - script.execute: timer_publish_sensors
+  on_timer_updated:
+    - lambda: 'clock_tools::on_voice_timer_updated(timer.id, timer.name, timer.total_seconds, timer.seconds_left, timer.is_active, id(timer_open));'
+    - script.execute: timer_publish_sensors
+  on_timer_cancelled:
+    - lambda: 'clock_tools::on_voice_timer_cancelled(timer.id, id(timer_open));'
+    - script.execute: timer_publish_sensors
+  on_timer_finished:
+    - lambda: 'clock_tools::on_voice_timer_finished(timer.id, timer.name);'
+    - script.execute: timer_publish_sensors
+  on_timer_tick:
+    - lambda: 'clock_tools::on_voice_timer_tick(timers, id(timer_open));'
 
 script:
   - id: sync_assist_button

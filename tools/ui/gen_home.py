@@ -690,6 +690,7 @@ RAD_SCRIPTS = f"""\
       - script.execute: close_settings
       - script.execute: close_conn_info
       - script.execute: close_light_ctrl
+      - script.execute: close_timer
       - lambda: |-
           page_slide::cancel();
           id(rad_ctrl_open) = true;
@@ -1017,6 +1018,7 @@ script:
       - script.execute: close_settings
       - script.execute: close_conn_info
       - script.execute: close_rad_ctrl
+      - script.execute: close_timer
       - lambda: |-
           if (idx < 1 || idx > {N_DIM}) return;
           page_slide::cancel();

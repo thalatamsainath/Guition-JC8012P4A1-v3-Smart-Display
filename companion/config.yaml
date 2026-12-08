@@ -2,7 +2,7 @@
 # Install as a local add-on: copy this folder to /local_apps/guition_companion (/addons on older releases)
 # (tools/deploy_ha_addon.sh), then Settings > Add-ons > Add-on store > Local add-ons. See DOCS.md.
 name: Guition Companion
-version: "1.1.0-beta11"
+version: "1.1.0-beta12"
 slug: guition_companion
 description: Homelab, trains, Today, music and live camera data for the Guition ESP32-P4 panel
 arch:

@@ -5,7 +5,7 @@ substitutions:
   device_name: "guition-homelab-hub"
   friendly_name: "Guition Homelab Hub"
   # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
-  app_version: "1.1.0-beta11"
+  app_version: "1.1.0-beta12"
 
   # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
   # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).
@@ -123,6 +123,7 @@ esphome:
     - sys_info.h        # Settings > Advanced: firmware slot, NVS, flash and heap figures
     - weather_icons.h   # One weather icon set (Material Symbols) for Today, Home chip and Nightstand
     - today_page.h      # Today page: renders /api/today (weather chart, calendar, to-do, notifications)
+    - clock_tools.h     # Timer & stopwatch engine + Home Assistant Voice Assist timer hooks
   libraries:
     # JPEG decoder for async_image.h: the same build ESPHome's own image components use.
     - JPEGDEC=https://github.com/esphome-libs/JPEGDEC#1.8.4-esphome.4
@@ -137,7 +138,8 @@ esphome:
                 id(main_tileview),
                 {id(tile_today), id(tile_home), id(tile_homelab), id(tile_music), id(tile_transit), id(tile_cameras)},
                 {id(settings_scrim), id(clean_scrim), id(rail_search_panel), id(rail_train_panel), id(ota_scrim),
-                 id(conn_scrim), id(nightstand_scrim), id(light_ctrl_scrim), id(rad_ctrl_scrim), id(today_cal_popup), id(today_todo_popup)});
+                 id(conn_scrim), id(nightstand_scrim), id(light_ctrl_scrim), id(rad_ctrl_scrim), id(today_cal_popup), id(today_todo_popup),
+                 id(timer_scrim)});
 
             // Light palette in theme_palette::Token order (the runtime theme recolours these at draw time).
             theme_palette::install({${ui_bg}, ${ui_card}, ${ui_card_border}, ${ui_inset}, ${ui_pressed}, ${ui_track},
@@ -167,6 +169,19 @@ esphome:
                  id(font_material_icons)->get_lv_font(), id(font_wx)->get_lv_font(), id(font_wx_drop)->get_lv_font()},
                 [](const std::string &e, const std::string &u, bool d) { id(today_todo_set).execute(e, u, d); },
                 [](const std::string &n) { id(today_notif_dismiss).execute(n); });
+            clock_tools::init(
+                {id(timer_btn), id(topbar_timer_icon), id(timer_live_pill), id(timer_live_icon), id(timer_live_lbl),
+                 id(timer_tab_btn_0), id(timer_tab_btn_1), id(timer_tab_view), id(sw_tab_view),
+                 id(timer_ring_card), id(timer_ring_title), id(timer_ring_time), id(timer_custom_lbl),
+                 id(timer_list), id(timer_empty),
+                 id(sw_time_lbl), id(sw_lap_cur_lbl), id(sw_toggle_btn), id(sw_toggle_icon), id(sw_toggle_lbl),
+                 id(sw_lap_btn), id(sw_reset_btn), id(sw_lap_list), id(sw_lap_empty)},
+                {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_md)->get_lv_font(),
+                 id(font_lg)->get_lv_font(), id(font_material_icons)->get_lv_font()},
+                {[]() { id(timer_on_ring_start).execute(); },
+                 []() { id(timer_ring_chime).execute(); },
+                 []() {},
+                 []() { id(timer_publish_sensors).execute(); }});
             if (id(bt_enable_switch).state) id(ble_core)->enable();
             p4_rtsp_cam::init(id(bus_a)->get_port(), "${rtsp_camera_user}", "${rtsp_camera_password}");
             p4_rtsp_cam::set_enabled(id(rtsp_camera_switch).state);
@@ -521,6 +536,7 @@ packages:
   network_settings: !include packages/network_settings.yaml
   thread_settings: !include packages/thread_settings.yaml
   ui_shell: !include packages/ui_theme_shell.yaml
+  timer_stopwatch: !include packages/timer_stopwatch.yaml
   # Installs the embedded C6 co-processor image on demand (the Thread image reports the stock version).
   c6_firmware: !include packages/c6_firmware.yaml
   # Optional, experimental: Thread router / border router on the onboard ESP32-C6. Needs the Thread C6

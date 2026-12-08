@@ -1,0 +1,164 @@
+# Local + Voice Assist timer and stopwatch logic, HA API actions, and status sensors.
+# Rendering and runtime state live in esphome/clock_tools.h.
+
+globals:
+  - id: timer_open
+    type: bool
+    initial_value: "false"
+
+api:
+  actions:
+    - action: stopwatch_start
+      then:
+        - lambda: 'clock_tools::sw_start(id(timer_open));'
+    - action: stopwatch_pause
+      then:
+        - lambda: 'clock_tools::sw_pause(id(timer_open));'
+    - action: stopwatch_lap
+      then:
+        - lambda: 'clock_tools::sw_lap(id(timer_open));'
+    - action: stopwatch_reset
+      then:
+        - lambda: 'clock_tools::sw_reset(id(timer_open));'
+    - action: timer_start
+      variables:
+        seconds: int
+        name: string
+      then:
+        - lambda: 'clock_tools::start_local_timer(static_cast<uint32_t>(std::max<int32_t>(1, seconds)), name, id(timer_open));'
+    - action: timer_dismiss
+      then:
+        - script.execute: timer_dismiss
+
+text_sensor:
+  - platform: template
+    id: timer_status_sensor
+    name: "Active Timers"
+    update_interval: 15s
+    lambda: 'return clock_tools::timers_summary();'
+
+  - platform: template
+    id: stopwatch_status_sensor
+    name: "Stopwatch"
+    update_interval: 5s
+    lambda: 'return clock_tools::stopwatch_summary();'
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: 'clock_tools::tick(id(timer_open), id(va).is_running());'
+
+script:
+  - id: timer_publish_sensors
+    then:
+      - lambda: |-
+          const std::string t = clock_tools::timers_summary();
+          if (id(timer_status_sensor).state != t) id(timer_status_sensor).publish_state(t);
+          const std::string sw = clock_tools::stopwatch_summary();
+          if (id(stopwatch_status_sensor).state != sw) id(stopwatch_status_sensor).publish_state(sw);
+
+  - id: open_timer
+    then:
+      - script.execute: close_settings
+      - script.execute: close_conn_info
+      - script.execute: close_light_ctrl
+      - script.execute: close_rad_ctrl
+      - lambda: |-
+          page_slide::cancel();
+          const bool was_open = id(timer_open);
+          id(timer_open) = true;
+          if (!was_open) clock_tools::set_tab(clock_tools::preferred_tab());
+          clock_tools::set_overlay_open(true);
+          lv_obj_set_hidden(id(timer_scrim), false);
+          lv_obj_move_foreground(id(timer_scrim));
+
+  - id: close_timer
+    then:
+      - lambda: |-
+          id(timer_open) = false;
+          lv_obj_set_hidden(id(timer_scrim), true);
+          clock_tools::set_overlay_open(false);
+
+  - id: timer_ring_chime
+    then:
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                id: panel_media_player
+                media_file: timer_done_sound
+                announcement: true
+
+  - id: timer_on_ring_start
+    then:
+      - script.execute: panel_restore_brightness
+      - lambda: |-
+          page_slide::cancel();
+          id(timer_open) = true;
+          clock_tools::set_tab(0);
+          clock_tools::set_overlay_open(true);
+          lv_obj_set_hidden(id(timer_scrim), false);
+          lv_obj_move_foreground(id(timer_scrim));
+      - script.execute: timer_ring_chime
+
+  - id: timer_dismiss
+    then:
+      - lambda: 'clock_tools::dismiss_ring();'
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - media_player.stop:
+                id: panel_media_player
+                announcement: true
+      - script.execute: timer_publish_sensors
+
+  - id: timer_snooze_1m
+    then:
+      - lambda: 'clock_tools::snooze_ring(60, id(timer_open));'
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - media_player.stop:
+                id: panel_media_player
+                announcement: true
+
+  - id: timer_start_local
+    parameters:
+      seconds: int
+      name: std::string
+    then:
+      - lambda: 'clock_tools::start_local_timer(static_cast<uint32_t>(std::max(1, seconds)), name, id(timer_open));'
+
+  - id: timer_custom_step
+    parameters:
+      delta: int
+    then:
+      - lambda: 'clock_tools::custom_step(delta);'
+
+  - id: timer_custom_start
+    then:
+      - lambda: 'clock_tools::start_custom_timer(id(timer_open));'
+
+  - id: timer_tab_select
+    parameters:
+      tab: int
+    then:
+      - lambda: 'clock_tools::set_tab(tab);'
+
+  - id: timer_sw_toggle
+    then:
+      - lambda: 'clock_tools::sw_toggle(id(timer_open));'
+
+  - id: timer_sw_lap
+    then:
+      - lambda: 'clock_tools::sw_lap(id(timer_open));'
+
+  - id: timer_sw_reset
+    then:
+      - lambda: 'clock_tools::sw_reset(id(timer_open));'
