@@ -730,6 +730,7 @@ lvgl:
                           id(rail_close_search).execute();
                           id(rail_close_train).execute();
                         }
+                        if (tile == id(tile_music)) id(refresh_progress).execute();
                         if (tile != id(tile_cameras)) async_image::stop_stream();
                         const std::pair<lv_obj_t *, lv_obj_t *> tabs[] = {
                           {id(tile_today), id(tab_btn_today)}, {id(tile_home), id(tab_btn_home)},

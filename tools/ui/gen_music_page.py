@@ -172,33 +172,48 @@ widgets:
             width: 472
             height: 30
             y: 344
-        - bar:
+        - slider:
             id: music_progress
-            y: 386
-            width: 472
-            height: 8
+            x: 6
+            y: 382
+            width: 460
+            height: 10
+            radius: 5
             min_value: 0
             max_value: 1000
             value: 0
-            animated: false
             indicator:
               bg_color: ${{ui_peach}}
+              radius: 5
+            knob:
+              pad_all: 5
+              disabled:
+                bg_opa: TRANSP
+                border_opa: TRANSP
+            on_value:
+              - script.execute:
+                  id: music_seek_preview
+                  permille: !lambda 'return (int) x;'
+            on_release:
+              - script.execute:
+                  id: music_seek
+                  permille: !lambda 'return (int) x;'
         - label:
             id: music_elapsed_lbl
             text: "--:--"
             text_font: font_caption
             text_color: ${{ui_muted}}
-            width: 56
-            y: 400
+            width: 72
+            y: 402
         - label:
             id: music_duration_lbl
             text: "--:--"
             text_font: font_caption
             text_color: ${{ui_muted}}
-            width: 56
+            width: 72
             text_align: RIGHT
             align: TOP_RIGHT
-            y: 400
+            y: 402
         # Transport
         - obj:
             y: 428

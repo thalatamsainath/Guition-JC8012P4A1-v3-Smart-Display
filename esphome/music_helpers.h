@@ -27,23 +27,31 @@ inline int64_t days_from_civil(int64_t y, unsigned m, unsigned d) {
 
 }  // namespace detail
 
-// Parse Home Assistant's ISO 8601 timestamp ("2026-11-26T19:57:05.123456+00:00") to a UTC epoch.
+// Parse Home Assistant's ISO 8601 timestamp ("2026-11-26T19:57:05.123456+00:00" or
+// Python str(datetime) "2026-11-26 19:57:05.123456+00:00") to a UTC epoch.
 // Returns 0 if it can't be parsed.
 inline int64_t parse_iso_utc(const std::string &s) {
-  int y, mo, d, h, mi, se;
-  if (std::sscanf(s.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d", &y, &mo, &d, &h, &mi, &se) != 6)
+  int y, mo, d, h, mi, se, consumed = 0;
+  char sep = 0;
+  if (std::sscanf(s.c_str(), "%4d-%2d-%2d%c%2d:%2d:%2d%n", &y, &mo, &d, &sep, &h, &mi, &se, &consumed) != 7)
+    return 0;
+  if (sep != 'T' && sep != 't' && sep != ' ')
     return 0;
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || se < 0 || se > 60)
     return 0;
   int64_t t = detail::days_from_civil(y, static_cast<unsigned>(mo), static_cast<unsigned>(d)) * 86400 +
               h * 3600 + mi * 60 + se;
-  // Timezone offset after the seconds (and optional fraction): +HH:MM, -HH:MM or Z.
-  size_t pos = s.find_first_of("+-Z", 19);
-  if (pos != std::string::npos && s[pos] != 'Z') {
+  // Timezone offset after the seconds (and optional fraction): +HH:MM, -HH:MM, +HHMM, -HHMM, or Z.
+  const size_t pos = s.find_first_of("+-Zz", static_cast<size_t>(consumed));
+  if (pos != std::string::npos && s[pos] != 'Z' && s[pos] != 'z') {
     int oh = 0, om = 0;
-    if (std::sscanf(s.c_str() + pos + 1, "%2d:%2d", &oh, &om) >= 1) {
-      int64_t off = oh * 3600 + om * 60;
-      t += s[pos] == '+' ? -off : off;
+    const char *tz = s.c_str() + pos + 1;
+    if (std::sscanf(tz, "%2d:%2d", &oh, &om) == 2 || std::sscanf(tz, "%2d%2d", &oh, &om) == 2 ||
+        std::sscanf(tz, "%2d", &oh) == 1) {
+      if (oh >= 0 && oh <= 23 && om >= 0 && om <= 59) {
+        const int64_t off = oh * 3600 + om * 60;
+        t += s[pos] == '+' ? -off : off;
+      }
     }
   }
   return t;

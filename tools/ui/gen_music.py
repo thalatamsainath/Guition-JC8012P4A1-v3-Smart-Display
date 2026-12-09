@@ -34,7 +34,16 @@ progress_sensors = "".join(
     entity_id: ${{music_speaker_{i}_entity}}
     attribute: {attr}
     on_value:
-      - script.execute: refresh_progress
+"""
+    + (
+        f"""      - lambda: |-
+          id(sp_pos_rx_ms)[{i - 1}] = millis();
+          if (id(music_seek_speaker) == {i - 1} && (millis() - id(music_seek_ms) >= 150U)) id(music_seek_speaker) = -1;
+"""
+        if field == "position"
+        else ""
+    )
+    + """      - script.execute: refresh_progress
 """
     for i in range(1, N + 1)
     for field, attr in (("position", "media_position"), ("duration", "media_duration"))
@@ -46,8 +55,15 @@ meta_text_sensors = "".join(
     entity_id: ${{music_speaker_{i}_entity}}
 """
     + (f"    attribute: {attr}\n" if attr else "")
-    + """    on_value:
-      - script.execute: refresh_music_ui
+    + "    on_value:\n"
+    + (
+        f"""      - lambda: |-
+          if (x == "playing") id(sp_pos_rx_ms)[{i - 1}] = millis();
+"""
+        if field == "state"
+        else ""
+    )
+    + """      - script.execute: refresh_music_ui
 """
     for i in range(1, N + 1)
     for field, attr in (
@@ -64,6 +80,9 @@ pos_at_text_sensors = "".join(
     entity_id: ${{music_speaker_{i}_entity}}
     attribute: media_position_updated_at
     on_value:
+      - lambda: |-
+          id(sp_pos_rx_ms)[{i - 1}] = millis();
+          if (id(music_seek_speaker) == {i - 1} && (millis() - id(music_seek_ms) >= 150U)) id(music_seek_speaker) = -1;
       - script.execute: refresh_progress
 """
     for i in range(1, N + 1)
@@ -100,6 +119,18 @@ globals:
   - id: music_speaker_entities
     type: std::array<const char *, {N}>
     initial_value: 'std::array<const char *, {N}>{{{ents}}}'
+  - id: sp_pos_rx_ms
+    type: std::array<uint32_t, {N}>
+    initial_value: 'std::array<uint32_t, {N}>{{{{0}}}}'
+  - id: music_seek_speaker
+    type: int
+    initial_value: '-1'
+  - id: music_seek_sec
+    type: float
+    initial_value: '0.0f'
+  - id: music_seek_ms
+    type: uint32_t
+    initial_value: '0'
 
 script:
   # Album art: debounced and fetched off-loop on Core 0 via async_image::fetch(). The artwork always belongs
@@ -159,6 +190,7 @@ script:
           const int target = std::clamp(index, 0, {N - 1});
           if (target == cur) return;
           id(active_speaker) = target;
+          id(music_seek_speaker) = -1;
           id(art_want_seq) = 0;
           id(art_speaker) = -1;
           id(art_loaded_url).clear();
@@ -199,7 +231,11 @@ script:
           }}
           const std::string pic = has_media ? pictures[a]->state : std::string();
           static int log_sp = -1;
-          static std::string log_st, log_pic;
+          static std::string log_st, log_pic, prev_title;
+          if (a != log_sp || title != prev_title) {{
+            prev_title = title;
+            id(music_seek_speaker) = -1;
+          }}
           if (a != log_sp || st != log_st || pic != log_pic) {{
             log_sp = a;
             log_st = st;
@@ -220,11 +256,62 @@ script:
           }}
       - script.execute: refresh_progress
 
+  # Live elapsed label preview while dragging the seek slider (no HA calls until release).
+  - id: music_seek_preview
+    parameters:
+      permille: int
+    then:
+      - lambda: |-
+          std::array<sensor::Sensor *, {N}> dur = {arr('duration')};
+          const int a = std::clamp(id(active_speaker), 0, {N - 1});
+          const float d = dur[a]->state;
+          if (!std::isfinite(d) || d <= 0.0f) return;
+          const float sec = std::clamp(static_cast<float>(permille) * d / 1000.0f, 0.0f, d);
+          panel_label::set_text(id(music_elapsed_lbl), music_helpers::mmss(sec));
+
+  # Seek on slider release with optimistic position hold so the slider doesn't snap back before HA updates.
+  - id: music_seek
+    parameters:
+      permille: int
+    then:
+      - if:
+          condition:
+            lambda: |-
+              std::array<sensor::Sensor *, {N}> dur = {arr('duration')};
+              std::array<text_sensor::TextSensor *, {N}> st = {arr('state')};
+              std::array<text_sensor::TextSensor *, {N}> titles = {arr('title')};
+              const int a = std::clamp(id(active_speaker), 0, {N - 1});
+              const auto &s = st[a]->state;
+              const bool offline = s.empty() || s == "off" || s == "unavailable" || s == "unknown";
+              const bool has_media = !offline && (s == "playing" || s == "paused" || s == "buffering" || !titles[a]->state.empty());
+              const float d = dur[a]->state;
+              if (!has_media || !std::isfinite(d) || d <= 0.0f) return false;
+              const float target_s = std::clamp(static_cast<float>(permille) * d / 1000.0f, 0.0f, d);
+              id(music_seek_speaker) = a;
+              id(music_seek_sec) = target_s;
+              id(music_seek_ms) = millis();
+              const int32_t v = static_cast<int32_t>(std::lround(target_s * 1000.0f / d));
+              if (lv_slider_get_value(id(music_progress)) != v) lv_slider_set_value(id(music_progress), v, LV_ANIM_OFF);
+              panel_label::set_text(id(music_elapsed_lbl), music_helpers::mmss(target_s));
+              ESP_LOGD("music", "seek sp=%d -> %.1fs / %.1fs", a, target_s, d);
+              return true;
+          then:
+            - homeassistant.action:
+                action: media_player.media_seek
+                data:
+                  entity_id: !lambda 'return std::string(id(music_speaker_entities)[std::clamp(id(active_speaker), 0, {N - 1})]);'
+                  seek_position: !lambda 'return str_sprintf("%.1f", id(music_seek_sec));'
+                on_error:
+                  - logger.log: {{format: "media_player.media_seek failed: %s", args: ["error.c_str()"], level: WARN}}
+          else:
+            - script.execute: refresh_progress
+
   # HA only reports media_position when the player state changes (play/pause/seek/track), together with
   # media_position_updated_at. Elapsed = position + (now - updated_at) while playing; refreshed every second.
   - id: refresh_progress
     then:
       - lambda: |-
+          if (id(music_progress) == nullptr || lv_obj_has_state(id(music_progress), LV_STATE_PRESSED)) return;
           std::array<sensor::Sensor *, {N}> pos = {arr('position')};
           std::array<sensor::Sensor *, {N}> dur = {arr('duration')};
           std::array<text_sensor::TextSensor *, {N}> at = {arr('pos_at')};
@@ -235,20 +322,44 @@ script:
           const bool offline = s.empty() || s == "off" || s == "unavailable" || s == "unknown";
           const bool has_media = !offline && (s == "playing" || s == "paused" || s == "buffering" || !titles[a]->state.empty());
           const float d = dur[a]->state;
-          if (!has_media || std::isnan(d) || d <= 0) {{
-            lv_bar_set_value(id(music_progress), 0, LV_ANIM_OFF);
+          if (!has_media || !std::isfinite(d) || d <= 0.0f) {{
+            if (!lv_obj_has_state(id(music_progress), LV_STATE_DISABLED)) lv_obj_add_state(id(music_progress), LV_STATE_DISABLED);
+            if (lv_slider_get_value(id(music_progress)) != 0) lv_slider_set_value(id(music_progress), 0, LV_ANIM_OFF);
+            if (id(music_seek_speaker) == a) id(music_seek_speaker) = -1;
             panel_label::set_text(id(music_elapsed_lbl), "--:--");
             panel_label::set_text(id(music_duration_lbl), "--:--");
             return;
           }}
-          float e = std::isnan(pos[a]->state) ? 0 : pos[a]->state;
-          auto now = id(ha_time).now();
-          if (st[a]->state == "playing" && now.is_valid()) {{
-            const int64_t t = music_helpers::parse_iso_utc(at[a]->state);
-            if (t > 0) e += (float) (now.timestamp - t);
+          if (lv_obj_has_state(id(music_progress), LV_STATE_DISABLED)) lv_obj_remove_state(id(music_progress), LV_STATE_DISABLED);
+          float e = 0.0f;
+          if (id(music_seek_speaker) == a && id(music_seek_ms) != 0 && (millis() - id(music_seek_ms) < 4000U)) {{
+            e = id(music_seek_sec) + (s == "playing" ? static_cast<float>(millis() - id(music_seek_ms)) / 1000.0f : 0.0f);
+          }} else {{
+            if (id(music_seek_speaker) == a) id(music_seek_speaker) = -1;
+            e = std::isnan(pos[a]->state) ? 0.0f : pos[a]->state;
+            auto now = id(ha_time).now();
+            if (s == "playing") {{
+              const int64_t t = music_helpers::parse_iso_utc(at[a]->state);
+              static int dbg_sp = -1;
+              static std::string dbg_at;
+              if (a != dbg_sp || at[a]->state != dbg_at) {{
+                dbg_sp = a;
+                dbg_at = at[a]->state;
+                ESP_LOGI("music", "progress sp=%d pos=%.1f dur=%.1f at='%s' parsed=%lld now=%lld valid=%d rx_ms=%u",
+                         a, pos[a]->state, d, at[a]->state.c_str(), static_cast<long long>(t),
+                         static_cast<long long>(now.timestamp), now.is_valid() ? 1 : 0,
+                         static_cast<unsigned>(id(sp_pos_rx_ms)[a]));
+              }}
+              if (t > 0 && now.is_valid()) {{
+                e += static_cast<float>(now.timestamp - t);
+              }} else if (id(sp_pos_rx_ms)[a] != 0) {{
+                e += static_cast<float>(millis() - id(sp_pos_rx_ms)[a]) / 1000.0f;
+              }}
+            }}
           }}
           e = std::max(0.0f, std::min(e, d));
-          lv_bar_set_value(id(music_progress), (int32_t) (e * 1000 / d), LV_ANIM_OFF);
+          const int32_t v = static_cast<int32_t>(std::lround(e * 1000.0f / d));
+          if (lv_slider_get_value(id(music_progress)) != v) lv_slider_set_value(id(music_progress), v, LV_ANIM_OFF);
           panel_label::set_text(id(music_elapsed_lbl), music_helpers::mmss(e));
           panel_label::set_text(id(music_duration_lbl), music_helpers::mmss(d));
 

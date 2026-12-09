@@ -268,7 +268,7 @@ sample = """
       - lvgl.label.update: {id: music_play_btn_lbl, text: "\\uE034"}
       - lvgl.widget.update: {id: spk_btn_1, state: {checked: true}}
       - lambda: |-
-          lv_bar_set_value(id(music_progress), 370, LV_ANIM_OFF);
+          lv_slider_set_value(id(music_progress), 370, LV_ANIM_OFF);
           lv_label_set_text(id(music_elapsed_lbl), "1:23");
           lv_label_set_text(id(music_duration_lbl), "3:45");
       - lambda: |-
