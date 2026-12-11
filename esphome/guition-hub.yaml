@@ -5,7 +5,7 @@ substitutions:
   device_name: "guition-homelab-hub"
   friendly_name: "Guition Homelab Hub"
   # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
-  app_version: "1.1.0-beta22"
+  app_version: "1.1.0-beta25"
 
   # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
   # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).

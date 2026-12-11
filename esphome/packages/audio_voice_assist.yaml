@@ -1,13 +1,21 @@
 # Onboard ES8311 Audio Codec + NS4150B Speaker Amp + Local Assist Voice Satellite
 # Shows voice-assistant status in the dashboard overlay.
 
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        # REG37: enable smooth hardware DAC volume ramping (0.25 dB / 8 LRCK, EQ_BYPASS=1).
+        - lambda: 'id(es8311_dac).write_byte(0x37, 0x28);'
+
 audio_dac:
   - platform: es8311
     id: es8311_dac
     i2c_id: bus_a
     address: 0x18
     bits_per_sample: 16bit
-    sample_rate: 16000
+    # REG02/03/05-08 and adc_osr=0x10 match 16 kHz mic RX while dac_osr=0x10 supports 48 kHz TX when P4 drives MCLK = 256 * fs.
+    sample_rate: 48000
     # In ESPHome's es8311 driver, use_microphone: true sets REG14 BIT(6) (DMIC_ON = digital PDM mic).
     # JC8012P4A1 uses an analog mic wired to MIC1P/MIC1N, which requires use_microphone: false (REG14 = 0x1A).
     use_microphone: false
@@ -26,18 +34,34 @@ speaker:
     i2s_dout_pin: GPIO9
     dac_type: external
     audio_dac: es8311_dac
-    sample_rate: 16000
+    sample_rate: 48000
     bits_per_sample: 16bit
     channel: mono
-  # One hardware output, two inputs: announcements (Assist replies, timer chime) mix over music. Everything stays
-  # at 16 kHz mono because the microphone shares the I2S bus; Home Assistant transcodes music to match.
+  # One hardware output, two inputs: music & announcements play at 48 kHz mono while half-duplex mic stays at 16 kHz.
   - platform: mixer
     id: panel_mixer
     output_speaker: panel_speaker
     num_channels: 1
+    task_stack_in_psram: true
     source_speakers:
       - id: panel_announce_spk
+        buffer_duration: 150ms
       - id: panel_music_spk
+        buffer_duration: 250ms
+  # Normalize incoming sample rates (e.g. 44.1 kHz music or 16/24 kHz TTS) to 48 kHz before mixing so
+  # panel_mixer never rejects concurrent streams as "Incompatible audio streams" (passthrough when already 48 kHz).
+  - platform: resampler
+    id: panel_announce_resampler
+    output_speaker: panel_announce_spk
+    sample_rate: 48000
+    bits_per_sample: 16
+    task_stack_in_psram: true
+  - platform: resampler
+    id: panel_music_resampler
+    output_speaker: panel_music_spk
+    sample_rate: 48000
+    bits_per_sample: 16
+    task_stack_in_psram: true
 
 microphone:
   - platform: i2s_audio
@@ -91,22 +115,23 @@ media_player:
   - platform: speaker
     id: panel_media_player
     name: "Panel Speaker"
-    # On ES8311, 0.75 (REG32=0xBF) is 0 dB unity; anything above 0.75 adds up to +32 dB of digital
-    # boost, causing hard clipping and NS4150B current spikes that brown out the 5 V rail.
-    volume_min: 40%
-    volume_max: 72%
+    # On ES8311, 0.75 (REG32=0xBF) is 0 dB unity; 64% caps output cleanly before the NS4150B's 5 V rail
+    # clips (matches the clean 78% ceiling on the prior 35%-72% scale).
+    volume_min: 35%
+    volume_max: 64%
     volume_initial: 70%
-    buffer_size: 24000
+    buffer_size: 256000
+    task_stack_in_psram: true
     announcement_pipeline:
-      speaker: panel_announce_spk
+      speaker: panel_announce_resampler
       format: WAV
-      sample_rate: 16000
+      sample_rate: 48000
       num_channels: 1
     # Music (e.g. from Music Assistant through its Home Assistant player provider).
     media_pipeline:
-      speaker: panel_music_spk
+      speaker: panel_music_resampler
       format: FLAC
-      sample_rate: 16000
+      sample_rate: 48000
       num_channels: 1
     files:
       - id: timer_done_sound
