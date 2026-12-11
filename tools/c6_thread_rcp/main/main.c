@@ -1,6 +1,3 @@
-// SPDX-FileCopyrightText: 2026 Sainath Thalatam
-// SPDX-License-Identifier: Apache-2.0
-
 /*
  * Guition hub C6 co-processor: ESP-Hosted Wi-Fi + BLE (VHCI) + OpenThread RCP over the hosted bus.
  *
@@ -31,3 +28,7 @@ void app_main(void)
 
     ESP_LOGI(TAG, "ESP-Hosted CP: Wi-Fi + BLE + OpenThread RCP");
 }
+
+// SPDX tags at the end so line numbers (compiled into the image) match the pinned build.
+// SPDX-FileCopyrightText: 2026 Sainath Thalatam
+// SPDX-License-Identifier: Apache-2.0
