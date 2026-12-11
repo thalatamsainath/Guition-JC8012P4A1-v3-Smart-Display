@@ -47,6 +47,8 @@ constexpr uint32_t POLL_MS = 2000;       // now-playing poll while the page is o
 constexpr uint32_t HOLD_MS = 3000;       // keep an optimistic value this long before trusting the poll
 constexpr uint32_t ART_RETRY_MS = 60000;
 constexpr uint32_t BROWSE_RETRY_MS = 5000;
+// 503 means the companion has no MUSIC_BROWSE_ENTITY: a config change, not a hiccup, so check back rarely.
+constexpr uint32_t BROWSE_RETRY_NOT_SET_UP_MS = 60000;
 
 // Material icon code points (all in font_material_icons).
 constexpr const char *ICON_PLAY = "";
@@ -473,7 +475,8 @@ inline void on_now(int status, const std::string &body) {
   if (n.title != old.title) s.seeking = false;
   s.now = std::move(n);
   render();
-  if (!s.loaded && !s.loading) reload();
+  // First load only: once a browse has failed, tick() retries it on the backoff (next_browse_retry != 0).
+  if (!s.loaded && !s.loading && s.next_browse_retry == 0) reload();
 }
 
 // 500 ms tick while the Music page is visible: progress, and the now-playing poll when it is due.
@@ -662,7 +665,8 @@ inline void on_browse(int status, const std::string &body) {
     s.error = status <= 0 ? "Can't reach the companion"
                           : (status == 503 ? "Library not set up on the companion"
                                            : esphome::str_sprintf("Library unavailable (%d)", status));
-    s.next_browse_retry = (esphome::millis() + BROWSE_RETRY_MS) | 1U;
+    const uint32_t wait = status == 503 ? BROWSE_RETRY_NOT_SET_UP_MS : BROWSE_RETRY_MS;
+    s.next_browse_retry = (esphome::millis() + wait) | 1U;  // | 1: 0 means "no retry pending"
     render_library_header();
     return;
   }
