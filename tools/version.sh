@@ -31,7 +31,7 @@ write_all() {
   printf '%s\n' "$v" > VERSION
   sed -i.bak -E "s/^(  app_version: )\"[^\"]*\"/\1\"$v\"/" "$panel_file"
   sed -i.bak -E "s/^version: \"[^\"]*\"/version: \"$v\"/" "$addon_file"
-  printf '# Written by tools/version.sh from VERSION; do not edit by hand.\n__version__ = "%s"\n' "$v" > "$app_file"
+  printf '# SPDX-FileCopyrightText: 2026 Sainath Thalatam\n# SPDX-License-Identifier: Apache-2.0\n\n# Written by tools/version.sh from VERSION; do not edit by hand.\n__version__ = "%s"\n' "$v" > "$app_file"
 }
 
 case "${1:-}" in
