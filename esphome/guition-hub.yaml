@@ -5,7 +5,7 @@ substitutions:
   device_name: "guition-homelab-hub"
   friendly_name: "Guition Homelab Hub"
   # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
-  app_version: "1.1.0-beta25"
+  app_version: "1.1.0-beta27"
 
   # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
   # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).
@@ -78,9 +78,9 @@ substitutions:
   # Companion base URL (HA add-on or host)
   companion_url: !secret companion_base_url
 
-  # RTSP camera Basic Auth (reuses ota_password by default; point at !secret rtsp_camera_password to separate)
+  # RTSP camera Basic Auth (kept separate from ota_password)
   rtsp_camera_user: "admin"
-  rtsp_camera_password: !secret ota_password
+  rtsp_camera_password: !secret rtsp_camera_password
 
 esphome:
   name: ${device_name}
@@ -197,7 +197,8 @@ esphome:
                  }},
                 "${companion_url}", id(image_blank)->get_lv_image_dsc());
             if (id(bt_enable_switch).state) id(ble_core)->enable();
-            p4_rtsp_cam::init(id(bus_a)->get_port(), "${rtsp_camera_user}", "${rtsp_camera_password}");
+            p4_rtsp_cam::init(id(bus_a)->get_port(), R"__rtsp__(${rtsp_camera_user})__rtsp__",
+                              R"__rtsp__(${rtsp_camera_password})__rtsp__");
             p4_rtsp_cam::set_enabled(id(rtsp_camera_switch).state);
             async_image::init();
             async_http::init();
@@ -331,6 +332,9 @@ improv_serial:
 
 wifi:
   power_save_mode: NONE
+  on_connect:
+    - lambda: 'music_ui::on_network_ready();'
+    - script.execute: refresh_visible_media
   ap:
     ssid: "Guition-Hub-Setup"
     password: !secret ap_password

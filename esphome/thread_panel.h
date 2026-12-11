@@ -592,7 +592,10 @@ inline Overview overview() {
       o.tone = s.mode == MODE_BORDER ? Overview::ACCENT : Overview::OK;
     }
   }
-  if (s.mode == MODE_BORDER && in.other_border_router) {
+  if (s.left) {
+    o.mode_hint = "Left network · mode changes take effect after restart";
+    o.mode_hint_warn = true;
+  } else if (s.mode == MODE_BORDER && in.other_border_router) {
     o.mode_hint = "Another border router is already on this network";
     o.mode_hint_warn = true;
   } else if (s.mode == MODE_BORDER) {

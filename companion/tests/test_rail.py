@@ -93,10 +93,16 @@ class TestRichBoard(unittest.TestCase):
     def test_alert_is_plain_text(self) -> None:
         self.assertEqual(parse_rich_board(BOARD, now_utc=NOW)["alert"], "Disruption between Reading & Didcot.")
 
-    def test_empty_board(self) -> None:
+    def test_empty_and_non_numeric_length(self) -> None:
         b = parse_rich_board({"locationName": "Quiet", "crs": "QUI"}, now_utc=NOW)
         self.assertIsNone(b["hero"])
         self.assertEqual(b["rows"], [])
+        bad_len = {
+            "locationName": "Reading",
+            "crs": "RDG",
+            "trainServices": [{"std": "08:05", "etd": "On time", "length": "unknown", "destination": [{"locationName": "Paddington"}]}],
+        }
+        self.assertEqual(parse_rich_board(bad_len, now_utc=NOW)["hero"]["coaches"], 0)
 
 
 class TestRailBoardCache(unittest.IsolatedAsyncioTestCase):

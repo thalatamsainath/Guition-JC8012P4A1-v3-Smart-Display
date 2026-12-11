@@ -46,6 +46,7 @@ constexpr int LOAD_MORE_PX = 500;        // fetch the next rows when the list is
 constexpr uint32_t POLL_MS = 2000;       // now-playing poll while the page is on screen
 constexpr uint32_t HOLD_MS = 3000;       // keep an optimistic value this long before trusting the poll
 constexpr uint32_t ART_RETRY_MS = 60000;
+constexpr uint32_t BROWSE_RETRY_MS = 5000;
 
 // Material icon code points (all in font_material_icons).
 constexpr const char *ICON_PLAY = "";
@@ -131,6 +132,7 @@ struct State {
   std::vector<Row> rows;
   int total{0};
   bool loading{false}, loaded{false};
+  uint32_t next_browse_retry{0};
   std::string error;
   int marked{-1};
 
@@ -432,6 +434,8 @@ inline void poll_soon(uint32_t ms = 600) {
   if (static_cast<int32_t>(s.next_poll - at) > 0) s.next_poll = at;
 }
 
+inline void reload();
+
 inline void on_now(int status, const std::string &body) {
   auto &s = detail::st();
   if (status == 404) {
@@ -469,6 +473,7 @@ inline void on_now(int status, const std::string &body) {
   if (n.title != old.title) s.seeking = false;
   s.now = std::move(n);
   render();
+  if (!s.loaded && !s.loading) reload();
 }
 
 // 500 ms tick while the Music page is visible: progress, and the now-playing poll when it is due.
@@ -477,6 +482,10 @@ inline void tick() {
   if (!s.installed) return;
   render_progress();
   if (static_cast<int32_t>(esphome::millis() - s.next_poll) >= 0) poll_now();
+  if (!s.loaded && !s.loading && s.next_browse_retry != 0 &&
+      static_cast<int32_t>(esphome::millis() - s.next_browse_retry) >= 0) {
+    reload();
+  }
 }
 
 // ---- transport (the YAML sends the Home Assistant action; these keep the card in step meanwhile)
@@ -597,6 +606,7 @@ inline void reload() {
   s.total = 0;
   s.error.clear();
   s.loading = false;
+  s.next_browse_retry = 0;
   lv_obj_clean(s.w.list);
   lv_obj_scroll_to_y(s.w.list, 0, LV_ANIM_OFF);
   load_more();
@@ -652,10 +662,12 @@ inline void on_browse(int status, const std::string &body) {
     s.error = status <= 0 ? "Can't reach the companion"
                           : (status == 503 ? "Library not set up on the companion"
                                            : esphome::str_sprintf("Library unavailable (%d)", status));
+    s.next_browse_retry = (esphome::millis() + BROWSE_RETRY_MS) | 1U;
     render_library_header();
     return;
   }
   s.loaded = true;
+  s.next_browse_retry = 0;
   s.error.clear();
   const size_t before = s.rows.size();
   esphome::json::parse_json(body, [&](JsonObject root) -> bool {
@@ -808,6 +820,21 @@ inline void on_page_change() {
   auto &s = detail::st();
   if (!s.installed || !s.cb.visible || !s.cb.visible()) return;
   if (!s.loaded && !s.loading) reload();
+  poll_soon(0);
+  want_art(detail::has_media(s.now) ? s.now.pic : std::string());
+}
+
+// Called on Wi-Fi connect: clear pre-network failure cooldowns and reload if Music is on screen.
+inline void on_network_ready() {
+  auto &s = detail::st();
+  s.art_fail_pic.clear();
+  s.art_fail_ms = 0;
+  s.next_browse_retry = 0;
+  if (!s.installed || !s.cb.visible || !s.cb.visible()) return;
+  if (!s.loaded && !s.loading) reload();
+  if (s.w.spk_scrim != nullptr && !lv_obj_is_hidden(s.w.spk_scrim) && s.players.empty()) {
+    async_http::fetch(async_http::Slot::MUSIC_PLAYERS, s.base + "/api/music/players", 8192);
+  }
   poll_soon(0);
   want_art(detail::has_media(s.now) ? s.now.pic : std::string());
 }

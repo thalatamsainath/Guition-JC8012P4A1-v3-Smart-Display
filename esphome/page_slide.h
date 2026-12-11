@@ -133,6 +133,8 @@ struct RuntimeState {
   int drag_cur_idx{0};
   int drag_target_idx{0};
   int drag_dir{1};
+  int settled_target_idx{0};
+  bool topbar_dirty_after_drag{false};
 
   portMUX_TYPE stats_mux = portMUX_INITIALIZER_UNLOCKED;
   char stats_buf[96]{"idle"};
@@ -572,6 +574,7 @@ inline void begin_interactive_drag(RuntimeState &st, lv_indev_t *indev, int cur_
     fill_overscroll_bg(st, dir);
   } else {
     render_target(st, target_idx, false);
+    st.topbar_dirty_after_drag = true;
   }
 
   // 3. Wait for Core 0 idle first, then pause Core 1 flushes and hand dpi_fb to Core 0 in 1:1 DRAG mode.
@@ -579,6 +582,7 @@ inline void begin_interactive_drag(RuntimeState &st, lv_indev_t *indev, int cur_
   lvgl_rotation::set_output_paused(true);
   st.from_idx = cur_idx;
   st.to_idx = overscroll ? cur_idx : target_idx;
+  st.settled_target_idx = st.to_idx;
   st.dir = dir;
   st.drag_cur_idx = cur_idx;
   st.drag_target_idx = overscroll ? cur_idx : target_idx;
@@ -620,6 +624,7 @@ inline void finish_interactive_drag(RuntimeState &st) {
   st.anim_end_off.store(end_off, std::memory_order_release);
   st.anim_duration_us.store(settle_us, std::memory_order_release);
   st.drag_committed.store(commit, std::memory_order_release);
+  st.settled_target_idx = commit ? st.drag_target_idx : st.drag_cur_idx;
   st.drag_release_pending.store(true, std::memory_order_release);
   xTaskNotifyGive(st.task);
 }
@@ -634,6 +639,13 @@ inline void poll_timer_cb(lv_timer_t * /*timer*/) {
     if (lvgl_rotation::take_dirty_area_while_paused(dirty)) {
       if (lv_display_t *disp = lv_display_get_default()) {
         lv_inv_area(disp, &dirty);
+      }
+    }
+    if (st.topbar_dirty_after_drag) {
+      st.topbar_dirty_after_drag = false;
+      if (lv_display_t *disp = lv_display_get_default()) {
+        lv_area_t topbar{0, 0, static_cast<int32_t>(st.fb_h) - 1, static_cast<int32_t>(TOPBAR_W) - 1};
+        lv_inv_area(disp, &topbar);
       }
     }
   }
@@ -787,8 +799,12 @@ inline void go_to(int target_idx) {
     return;
   }
 
+  const bool running = st.running.load(std::memory_order_acquire);
+  if (!st.dragging && running && target_idx == st.settled_target_idx) {
+    return;
+  }
   const int cur_idx = st.dragging ? st.drag_cur_idx : detail::active_page_index(st);
-  if (target_idx == cur_idx && !st.running.load(std::memory_order_acquire)) {
+  if (target_idx == cur_idx && !running) {
     return;
   }
 
@@ -797,6 +813,8 @@ inline void go_to(int target_idx) {
       detail::any_modal_open(st)) {
     st.dragging = false;
     st.drag_overscroll = false;
+    st.topbar_dirty_after_drag = false;
+    st.settled_target_idx = target_idx;
     detail::stop_running_slide(st);
     lvgl_rotation::set_output_paused(false);
     detail::set_tile_quiet(st, st.tiles[target_idx]);
@@ -807,6 +825,7 @@ inline void go_to(int target_idx) {
   // Stop any in-flight animation or drag cleanly so we can snapshot the current frame and redirect smoothly.
   st.dragging = false;
   st.drag_overscroll = false;
+  st.topbar_dirty_after_drag = false;
   detail::stop_running_slide(st);
 
   // 1. Snapshot currently displayed content area straight from dpi_fb -> snap_a via DMA2D M2M.
@@ -824,6 +843,7 @@ inline void go_to(int target_idx) {
   lvgl_rotation::set_output_paused(true);
   st.from_idx = cur_idx;
   st.to_idx = target_idx;
+  st.settled_target_idx = target_idx;
   st.dir = (target_idx > cur_idx) ? 1 : -1;
   st.anim_start_off.store(0, std::memory_order_release);
   st.anim_end_off.store(st.fb_h, std::memory_order_release);
@@ -834,9 +854,12 @@ inline void go_to(int target_idx) {
 // Stop any in-flight page slide or drag and immediately return framebuffer control to Core 1 (e.g. before OTA overlay).
 inline void cancel() {
   auto &st = detail::state();
+  const bool was_running = st.running.load(std::memory_order_acquire);
   const bool was_page_drag = st.dragging && !st.drag_overscroll;
+  const bool was_active = was_running || st.dragging;
   st.dragging = false;
   st.drag_overscroll = false;
+  st.topbar_dirty_after_drag = false;
   st.touch_was_pressed = false;
   st.drag_eligible = false;
   st.drag_decided = false;
@@ -845,6 +868,13 @@ inline void cancel() {
     detail::set_tile_quiet(st, st.tiles[st.drag_cur_idx]);
   }
   lvgl_rotation::set_output_paused(false);
+  lv_area_t dirty{};
+  const bool had_dirty = lvgl_rotation::take_dirty_area_while_paused(dirty);
+  if (was_active) {
+    if (auto *scr = lv_screen_active()) lv_obj_invalidate(scr);
+  } else if (had_dirty) {
+    if (auto *disp = lv_display_get_default()) lv_inv_area(disp, &dirty);
+  }
 }
 
 // Call once at boot (priority -100, right after lvgl_rotation::install).

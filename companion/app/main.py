@@ -275,7 +275,8 @@ async def api_music_now(entity: str = Query(..., pattern=MEDIA_PLAYER_ID)) -> Di
         raise HTTPException(status_code=502, detail="now_failed") from exc
 
 
-@app.post("/api/music/play", dependencies=[Depends(require_action_auth)])
+# The panel calls play without COMPANION_API_KEY, so keep this endpoint open like /api/music/now and /api/music/players.
+@app.post("/api/music/play")
 async def api_music_play(
     entity: str = Query(..., pattern=MEDIA_PLAYER_ID),
     tab: str = Query(default="", pattern="^(|playlists|songs)$"),
@@ -336,21 +337,21 @@ async def api_synology_push(
     )
 
 
-@app.post("/api/actions/adguard/pause", dependencies=[Depends(require_action_auth)])
-async def action_adguard_pause(minutes: int = Query(default=15, ge=1, le=120)) -> Dict[str, Any]:
-    return await homelab.pause_adguard(minutes=minutes)
-
-
-@app.post("/api/actions/adguard/resume", dependencies=[Depends(require_action_auth)])
-async def action_adguard_resume() -> Dict[str, Any]:
-    return await homelab.resume_adguard()
-
-
 def _require_action_ok(result: Dict[str, Any], default_reason: str) -> Dict[str, Any]:
     if not result.get("ok"):
         # Non-2xx so Home Assistant's rest_command logs failures instead of hiding them behind 200.
         raise HTTPException(status_code=502, detail=result.get("reason") or default_reason)
     return result
+
+
+@app.post("/api/actions/adguard/pause", dependencies=[Depends(require_action_auth)])
+async def action_adguard_pause(minutes: int = Query(default=15, ge=1, le=120)) -> Dict[str, Any]:
+    return _require_action_ok(await homelab.pause_adguard(minutes=minutes), "adguard_pause_failed")
+
+
+@app.post("/api/actions/adguard/resume", dependencies=[Depends(require_action_auth)])
+async def action_adguard_resume() -> Dict[str, Any]:
+    return _require_action_ok(await homelab.resume_adguard(), "adguard_resume_failed")
 
 
 @app.post("/api/actions/synology/shutdown", dependencies=[Depends(require_action_auth)])

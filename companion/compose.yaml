@@ -1,4 +1,4 @@
-# Plain Docker deploy of the companion (any Linux host on your LAN, e.g. next to Scrypted)
+# Optional standalone Docker Compose deploy (the Home Assistant add-on is the primary deploy; see DOCS.md)
 services:
   guition-companion:
     build: .
@@ -9,6 +9,8 @@ services:
     container_name: guition-companion
     restart: unless-stopped
     user: "10001:10001"
+    volumes:
+      - guition-companion-data:/data
     env_file:
       - .env
     ports:
@@ -27,3 +29,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  guition-companion-data:

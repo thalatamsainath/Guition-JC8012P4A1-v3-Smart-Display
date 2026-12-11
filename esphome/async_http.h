@@ -160,6 +160,7 @@ inline int http_get_body(const std::string &url, uint8_t *rx_buf, size_t max_byt
 
 inline void worker_task(void * /*arg*/) {
   auto &st = state();
+  size_t next_slot = 0;
   for (;;) {
     int picked = -1;
     std::string url;
@@ -169,7 +170,9 @@ inline void worker_task(void * /*arg*/) {
     const char *name = "";
 
     xSemaphoreTake(st.lock, portMAX_DELAY);
-    for (size_t i = 0; i < static_cast<size_t>(Slot::COUNT); i++) {
+    constexpr size_t count = static_cast<size_t>(Slot::COUNT);
+    for (size_t step = 0; step < count; step++) {
+      const size_t i = (next_slot + step) % count;
       if (st.slots[i].pending) {
         picked = static_cast<int>(i);
         url = st.slots[i].pending_url;
@@ -178,6 +181,7 @@ inline void worker_task(void * /*arg*/) {
         seq = st.slots[i].req_seq;
         name = st.slots[i].name;
         st.slots[i].pending = false;
+        next_slot = (i + 1) % count;
         break;
       }
     }

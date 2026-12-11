@@ -18,6 +18,7 @@ from app.config import Settings
 from app.services._common import LazyHttpClient, TTLCache, encode_baseline_jpeg
 
 MAX_CACHE_ENTRIES = 32
+MAX_ART_BYTES = 10 * 1024 * 1024  # 10 MiB
 
 
 def resolve_art_url(src: str, ha_base_url: str) -> Optional[str]:
@@ -66,8 +67,22 @@ class ArtworkProxy:
         if hit is not None:
             return hit
 
-        resp = await self._http().get(url)
-        resp.raise_for_status()
-        jpeg = await asyncio.to_thread(encode_cover, resp.content, size)
+        async with self._http().stream("GET", url) as resp:
+            resp.raise_for_status()
+            cl = resp.headers.get("content-length")
+            if cl is not None:
+                try:
+                    if int(cl) > MAX_ART_BYTES:
+                        raise ValueError("artwork_too_large")
+                except ValueError as exc:
+                    if str(exc) == "artwork_too_large":
+                        raise
+            chunks = bytearray()
+            async for chunk in resp.aiter_bytes():
+                if len(chunks) + len(chunk) > MAX_ART_BYTES:
+                    raise ValueError("artwork_too_large")
+                chunks.extend(chunk)
+            raw = bytes(chunks)
+        jpeg = await asyncio.to_thread(encode_cover, raw, size)
         self._cache.put(key, jpeg)
         return jpeg

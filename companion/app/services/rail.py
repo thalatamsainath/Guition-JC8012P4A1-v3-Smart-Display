@@ -152,13 +152,20 @@ def _parse_services(payload: Dict[str, Any], now_local: datetime) -> List[Dict[s
             "k": kind,
             "late": service.delay_minutes,
             "due": None if service.cancelled else service.due_minutes,
-            "coaches": int(svc.get("length") or 0),
+            "coaches": _safe_int(svc.get("length")),
             "reason": truncate(service.reason, 160),
             "calls": call_pts,
             "_ref": service.reference.timestamp(),
         })
     services.sort(key=lambda s: s["_ref"])
     return services
+
+
+def _safe_int(val: Any) -> int:
+    try:
+        return int(val or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def parse_rich_board(payload: Dict[str, Any], now_utc: Optional[datetime] = None,

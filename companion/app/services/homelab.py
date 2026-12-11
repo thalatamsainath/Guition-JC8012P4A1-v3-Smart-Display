@@ -541,10 +541,19 @@ class HomelabAggregator:
     async def pause_adguard(self, minutes: int = 15) -> Dict[str, Any]:
         duration_ms = max(1, min(120, minutes)) * 60 * 1000
         results = await self._set_adguard_protection({"enabled": False, "duration": duration_ms})
-        return {"paused_minutes": minutes, "results": results}
+        ok = bool(results) and any(results.values())
+        payload: Dict[str, Any] = {"ok": ok, "paused_minutes": minutes, "results": results}
+        if not ok:
+            payload["reason"] = "adguard_not_configured" if not results else "adguard_unavailable"
+        return payload
 
     async def resume_adguard(self) -> Dict[str, Any]:
-        return {"results": await self._set_adguard_protection({"enabled": True})}
+        results = await self._set_adguard_protection({"enabled": True})
+        ok = bool(results) and any(results.values())
+        payload: Dict[str, Any] = {"ok": ok, "results": results}
+        if not ok:
+            payload["reason"] = "adguard_not_configured" if not results else "adguard_unavailable"
+        return payload
 
     async def _upsnap_call(self, action: str) -> Dict[str, Any]:
         """GET UpSnap's /api/upsnap/{wake,shutdown}/<device>; shutdown runs the device's own shutdown command."""
@@ -634,7 +643,7 @@ class HomelabAggregator:
                 await self._dsm.shutdown()
             except Exception as exc:
                 log.warning("Synology shutdown failed: %s", exc)
-                return {"ok": False, "reason": str(exc)}
+                return {"ok": False, "reason": "synology_shutdown_failed"}
         else:
             return {"ok": False, "reason": "synology_shutdown_not_configured"}
         log.info("Synology shutdown requested")

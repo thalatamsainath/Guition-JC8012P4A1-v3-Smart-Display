@@ -6,13 +6,15 @@ from __future__ import annotations
 import io
 import unittest
 
+from unittest.mock import MagicMock, patch
+
 try:
     from PIL import Image
 except ImportError:  # pragma: no cover
     Image = None
 
 from app.config import Settings
-from app.services.artwork import ArtworkProxy, encode_cover, resolve_art_url
+from app.services.artwork import ArtworkProxy, MAX_ART_BYTES, encode_cover, resolve_art_url
 
 HA = "http://192.168.1.10"
 
@@ -62,6 +64,34 @@ class TestEncodeCover(unittest.TestCase):
         out = Image.open(io.BytesIO(encode_cover(src.getvalue(), 460)))
         self.assertEqual(out.size, (460, 460))
         self.assertFalse(out.info.get("progressive") or out.info.get("progression"))
+
+
+class TestArtworkSizeCap(unittest.IsolatedAsyncioTestCase):
+    async def test_oversized_artwork_rejected(self) -> None:
+        proxy = ArtworkProxy(Settings(ha_base_url=HA))
+
+        class FakeResp:
+            headers: dict[str, str] = {}
+
+            def raise_for_status(self) -> None:
+                return None
+
+            async def aiter_bytes(self):
+                yield b"x" * (MAX_ART_BYTES + 1)
+
+        class FakeStream:
+            async def __aenter__(self) -> FakeResp:
+                return FakeResp()
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+        client = MagicMock()
+        client.stream.return_value = FakeStream()
+        with patch.object(proxy, "_http", return_value=client):
+            with self.assertRaises(ValueError) as ctx:
+                await proxy.get_cover_jpeg("/api/media_player_proxy/media_player.x?token=abc")
+        self.assertEqual(str(ctx.exception), "artwork_too_large")
 
 
 if __name__ == "__main__":

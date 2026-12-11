@@ -17,7 +17,7 @@ COPY app ./app
 
 # Docker deploy runs as this user (compose.yaml `user:`). The Home Assistant add-on runs as root, like other
 # add-ons, so it can read /data/options.json and the passed-through /dev/dri render node.
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
+RUN useradd --create-home --uid 10001 appuser && mkdir -p /data && chown -R appuser:appuser /app /data
 
 EXPOSE 8088
 

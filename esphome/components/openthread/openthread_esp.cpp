@@ -447,7 +447,15 @@ static struct netif *s_backbone_netif = nullptr;
 static netif_ext_callback_t s_backbone_netif_cb;
 
 static void backbone_netif_event(struct netif *netif, netif_nsc_reason_t reason, const netif_ext_callback_args_t *args) {
-  if (netif != s_backbone_netif || s_backbone_index == 0 || s_backbone_index > 255) {
+  if (s_backbone_index == 0 || s_backbone_index > 255) {
+    return;
+  }
+  if (netif != s_backbone_netif) {
+    if ((reason & LWIP_NSC_NETIF_ADDED) && netif != nullptr && netif->name[0] == 's' && netif->name[1] == 't') {
+      ESP_LOGW(TAG, "New Wi-Fi STA netif %p (index %u) differs from watched %p (index %" PRIu32
+                    "); border router index fix will not apply",
+               netif, netif_get_index(netif), s_backbone_netif, s_backbone_index);
+    }
     return;
   }
   if ((reason & LWIP_NSC_NETIF_ADDED) && netif_get_index(netif) != s_backbone_index) {

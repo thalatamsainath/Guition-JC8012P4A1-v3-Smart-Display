@@ -345,8 +345,27 @@ class TestHomelabExtras(unittest.IsolatedAsyncioTestCase):
             resumed = await agg.resume_adguard()
         self.assertFalse(adg["protection_enabled"])
         self.assertEqual(adg["paused_remaining_s"], 600)
-        self.assertEqual(resumed, {"results": {"primary": True, "backup": True}})
+        self.assertEqual(resumed, {"ok": True, "results": {"primary": True, "backup": True}})
         self.assertEqual(client.post.call_args.kwargs["json"], {"enabled": True})
+
+        client.post.return_value = unittest.mock.MagicMock(status_code=500)
+        with patch.object(agg, "_http", return_value=client):
+            failed_pause = await agg.pause_adguard(minutes=5)
+            failed_resume = await agg.resume_adguard()
+        self.assertEqual(
+            failed_pause,
+            {"ok": False, "paused_minutes": 5, "results": {"primary": False, "backup": False}, "reason": "adguard_unavailable"},
+        )
+        self.assertEqual(
+            failed_resume,
+            {"ok": False, "results": {"primary": False, "backup": False}, "reason": "adguard_unavailable"},
+        )
+
+    async def test_dsm_shutdown_error_hides_raw_exception(self) -> None:
+        agg = HomelabAggregator(Settings(synology_host="nas.local", synology_username="u", synology_password="p", state_dir=""))
+        with patch.object(agg._dsm, "shutdown", new_callable=AsyncMock, side_effect=RuntimeError("secret stack trace")):
+            result = await agg.shutdown_synology()
+        self.assertEqual(result, {"ok": False, "reason": "synology_shutdown_failed"})
 
     def test_synology_storage_survives_restart(self) -> None:
         import tempfile
