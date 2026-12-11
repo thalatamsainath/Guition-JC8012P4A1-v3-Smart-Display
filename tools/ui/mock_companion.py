@@ -27,6 +27,7 @@ os.environ.update({
 import uvicorn  # noqa: E402
 from app import main  # noqa: E402
 from app.services import rail as rail_mod  # noqa: E402
+from app.services import music as music_mod  # noqa: E402
 
 NOW = datetime(2026, 12, 2, 14, 24, tzinfo=ZoneInfo("Europe/London"))
 rail_mod.parse_rich_board = functools.partial(rail_mod.parse_rich_board, now_utc=NOW)
@@ -143,6 +144,36 @@ class _NoSession:
 
 
 main.music._browse_node = fake_node
+
+# Speakers for the Music page's picker and now-playing card, run through the real Music Assistant filters.
+def player(eid, name, state, **attrs):
+    return {"entity_id": eid, "state": state,
+            "attributes": {"friendly_name": name, "mass_player_type": "player", **attrs}}
+
+
+PLAYER_STATES = [
+    player("media_player.living_room_speaker", "Living room speaker", "playing", media_title="Weightless",
+           media_artist="Marconi Union", media_album_name="Weightless", media_duration=225, media_position=83,
+           media_position_updated_at=NOW.isoformat(), volume_level=0.35, shuffle=False, repeat="off"),
+    player("media_player.bedroom_speaker", "Bedroom speaker", "idle"),
+    player("media_player.kitchen_speaker", "Kitchen speaker", "idle"),
+]
+PLAYER_REGISTRY = [{"entity_id": s["entity_id"], "platform": "music_assistant"} for s in PLAYER_STATES]
+
+
+async def fake_now(entity_id):
+    for s in PLAYER_STATES:
+        if s["entity_id"] == entity_id:
+            return music_mod.now_playing(s, now=NOW)
+    raise LookupError(entity_id)
+
+
+async def fake_players():
+    return music_mod.pick_players(PLAYER_REGISTRY, PLAYER_STATES)
+
+
+main.music.now = fake_now
+main.music.players = fake_players
 main.music._ws = lambda: type("W", (), {"session": lambda self: _NoSession()})()
 
 if __name__ == "__main__":

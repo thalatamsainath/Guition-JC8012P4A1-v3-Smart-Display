@@ -29,6 +29,7 @@ COPIED_HEADERS = (
     "weather_icons.h",
     "today_page.h",
     "clock_tools.h",
+    "music_ui.h",
 )
 STUB_HEADERS = ("async_image.h", "async_http.h", "page_slide.h")
 
@@ -274,20 +275,14 @@ sample = """
           lv_slider_set_value(id(music_progress), 370, LV_ANIM_OFF);
           lv_label_set_text(id(music_elapsed_lbl), "1:23");
           lv_label_set_text(id(music_duration_lbl), "3:45");
-      - lambda: |-
-          id(sp1_title).publish_state("Weightless");
-          id(sp1_artist).publish_state("Marconi Union");
-          id(sp1_state).publish_state("playing");
-          id(sp1_duration).publish_state(225);
-          id(sp1_position).publish_state(83);
       - lvgl.tileview.select: {id: main_tileview, tile_id: tile_music}
       - lambda: 'music_ui::reload();'
       - delay: 4s
       - snapshot.take: {id: main_display, filename: "%s_music.bmp"}
-      - script.execute: {id: br_select_tab, tab: "songs"}
+      - lambda: 'music_ui::select_tab("songs");'
       - delay: 2s
       - snapshot.take: {id: main_display, filename: "%s_music_songs.bmp"}
-      - script.execute: {id: br_select_tab, tab: "playlists"}
+      - lambda: 'music_ui::select_tab("playlists");'
       - lvgl.tileview.select: {id: main_tileview, tile_id: tile_transit}
       - script.execute: rail_load
       - delay: 3s
@@ -483,7 +478,21 @@ theme_boot = """
                id(sw_lap_btn), id(sw_reset_btn), id(sw_lap_list), id(sw_lap_empty)},
               {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_md)->get_lv_font(),
                id(font_lg)->get_lv_font(), id(font_material_icons)->get_lv_font()},
-              {[]() {}, []() {}, []() {}, []() {}});""" % ("true" if theme_dark else "false", accent_idx)
+              {[]() {}, []() {}, []() {}, []() {}});
+          music_ui::install(
+              {id(music_album_art), id(music_title_lbl), id(music_artist_lbl), id(music_album_lbl),
+               id(music_play_btn_lbl), id(music_progress), id(music_elapsed_lbl), id(music_duration_lbl),
+               id(music_vol_slider), id(music_vol_lbl), id(music_shuffle_btn), id(music_repeat_btn),
+               id(music_repeat_lbl), id(music_picker_name), id(music_picker_icon),
+               id(music_lib_list), id(music_lib_title), id(music_lib_count), id(music_lib_back),
+               id(music_lib_playall), id(music_lib_shuffle), id(music_lib_status),
+               id(music_tab_playlists), id(music_tab_songs),
+               id(music_spk_scrim), id(music_spk_list), id(music_spk_footer), 564, 394},
+              {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_material_icons)->get_lv_font()},
+              {[]() { return id(music_player).state; },
+               [](const std::string &e, const std::string &n) { id(music_pick).execute(e, n); },
+               []() { return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_music); }},
+              "${companion_url}", id(image_blank)->get_lv_image_dsc());""" % ("true" if theme_dark else "false", accent_idx)
 sample = theme_boot + sample
 
 y = subs + f"""
@@ -564,7 +573,6 @@ packages:
   homelab: !include packages/homelab.yaml
   home_entities: !include packages/home_entities.yaml
   music_entities: !include packages/music_entities.yaml
-  music_browser: !include packages/music_browser.yaml
   rail_board: !include packages/rail_board.yaml
   today: !include packages/today.yaml
   camera_live: !include packages/camera_live.yaml
@@ -604,15 +612,17 @@ inline const lv_image_dsc_t *take_ready_for(Slot slot, uint32_t, bool *out_faile
 #include <cstdlib>
 #include <string>
 namespace async_http {
-enum class Slot : uint8_t { CAM_LIST = 0, PROXMOX = 1, RAIL_BOARD = 2, RAIL_SEARCH = 3, RAIL_TRAIN = 4, MUSIC_BROWSE = 5, HEALTH = 6, TODAY = 7, COUNT = 8 };
+enum class Slot : uint8_t { CAM_LIST = 0, PROXMOX = 1, RAIL_BOARD = 2, RAIL_SEARCH = 3, RAIL_TRAIN = 4, MUSIC_BROWSE = 5, HEALTH = 6, TODAY = 7,
+                            MUSIC_NOW = 8, MUSIC_PLAYERS = 9, MUSIC_CMD = 10, COUNT = 11 };
 struct HostSlot { bool ready{false}; int status{0}; std::string body; };
-inline HostSlot *host_slots() { static HostSlot s[8]{}; return s; }
+inline HostSlot *host_slots() { static HostSlot s[static_cast<size_t>(Slot::COUNT)]{}; return s; }
 inline void init() {}
 inline int8_t companion_state() { return 1; }
 inline uint32_t last_ok_age_ms() { return 0; }
 inline int32_t last_latency_ms() { return 12; }
-inline void fetch(Slot slot_id, const std::string &url, size_t = 16384) {
-  std::string cmd = "curl -sS --max-time 3 -w '\n%{http_code}' '" + url + "'";
+inline std::string companion_version() { return ""; }
+inline void fetch(Slot slot_id, const std::string &url, size_t = 16384, bool post = false) {
+  std::string cmd = std::string("curl -sS --max-time 3 ") + (post ? "-X POST " : "") + "-w '\n%{http_code}' '" + url + "'";
   FILE *fp = popen(cmd.c_str(), "r");
   auto &slot = host_slots()[static_cast<size_t>(slot_id)];
   slot.body.clear(); slot.status = -1;
@@ -629,7 +639,7 @@ inline void fetch(Slot slot_id, const std::string &url, size_t = 16384) {
   slot.ready = true;
 }
 inline bool has_ready() {
-  for (int i = 0; i < 8; i++) if (host_slots()[i].ready) return true;
+  for (size_t i = 0; i < static_cast<size_t>(Slot::COUNT); i++) if (host_slots()[i].ready) return true;
   return false;
 }
 inline bool take_ready(Slot slot_id, int &out_status, std::string &out_body) {
