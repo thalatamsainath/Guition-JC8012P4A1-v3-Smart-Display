@@ -31,7 +31,7 @@ Six swipeable pages at 1280×800, with page slides and finger-tracking drags at 
 | **Today** | Weather now, hourly and weekly (with a rain radar behind the radar button), calendar, to-do lists, Home Assistant notifications, the next train at commute times, sunrise/sunset |
 | **Home** | Clock and greeting, room temperatures and radiators, status chips (door, presence, weather, air quality), 3×3 light/switch tiles (long-press a light for brightness, colour temperature and colour), heating, robot vacuum, weekly energy chart, now playing |
 | **Homelab** | Health tiles for Proxmox (CPU/RAM, nodes, VM/LXC counts), Kubernetes via Prometheus, Synology (wake / shut down, storage), OPNsense WAN, AdGuard Home (with pause), rack power |
-| **Music** | Music Assistant: album art, transport, volume, speaker switcher, playlist/library browser |
+| **Music** | Music Assistant: album art, transport, seek and volume, a picker for any Music Assistant speaker, scrolling playlist/library browser |
 | **Transit** | UK National Rail departures (Rail Data Marketplace / Darwin, or Realtime Trains) for any station, with on-screen station search, disruption banner and per-train stop lists |
 | **Cameras** | Live MJPEG from Scrypted (ffmpeg on the companion, optional Intel VAAPI; hardware JPEG decode on the P4), snapshots, camera switcher |
 
@@ -40,6 +40,8 @@ And around them:
 - **Settings**: display (brightness, auto-dim), light / dark / auto theme with five accent colours, sound and voice,
   Wi-Fi scan and join, Bluetooth proxy, system info and maintenance.
 - **Voice Assist** with on-device wake word (`micro_wake_word`) through the onboard ES8311 mic and speaker.
+- **Timer and stopwatch** from the top bar or by voice (Assist timers, plus an optional stopwatch intent, see
+  [docs/home-assistant.md](docs/home-assistant.md#5-voice-stopwatch-optional)).
 - **Nightstand mode**: a split-flap flip clock with weather, shown at night or by tapping the top-bar clock.
 - **Onboard camera** as an RTSP stream (MIPI-CSI + hardware H.264), off until you switch it on.
 - **Thread router / border router** on the onboard ESP32-C6 (*experimental, opt-in*, see [docs/thread.md](docs/thread.md)).

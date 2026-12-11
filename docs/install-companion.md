@@ -116,10 +116,10 @@ in `.env` (`HA_TOKEN`). In the add-on, list options take one entry per line. In 
 
 ### Security
 
-`companion_api_key`: when set, the `POST` action endpoints need an `X-API-Key` header. `/api/music/play` stays open so
-the panel can queue tracks without the key. Uncomment the matching
-headers in `homeassistant/rest_commands.yaml` (and `rest_sensors.yaml` if you use it). The companion is meant for your LAN only. Don't
-expose port 8088 to the internet.
+`companion_api_key`: when set, the `POST` action endpoints need an `X-API-Key` header (except
+`/api/music/play`, so the panel can queue tracks without the key). Uncomment the matching headers in
+`homeassistant/rest_commands.yaml` (and `rest_sensors.yaml` if you use it). The companion is meant for your LAN
+only. Don't expose port 8088 to the internet.
 
 ## Running the tests
 

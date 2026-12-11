@@ -48,7 +48,21 @@ tools → YAML).
 [`homeassistant/automations.yaml`](../homeassistant/automations.yaml) plays a chime on the panel's speaker when a
 camera sees a person or the doorbell rings. Set your own trigger entity and put a `chime.mp3` in `config/www/`.
 
-## 5. Add the panel
+## 5. Voice stopwatch (optional)
+
+Voice timers ("set a timer for 5 minutes", "pause the timer", "cancel the timer") work out of the box: the
+panel tells Assist it supports timers, and they show on the panel's timer dialog.
+
+For the stopwatch and for stopping a ringing timer by voice, add two files:
+
+- [`homeassistant/voice_stopwatch.yaml`](../homeassistant/voice_stopwatch.yaml) → `packages/guition_voice_stopwatch.yaml`
+- [`homeassistant/custom_sentences/en/guition_stopwatch.yaml`](../homeassistant/custom_sentences/en/guition_stopwatch.yaml)
+  → `custom_sentences/en/guition_stopwatch.yaml`
+
+Then restart Home Assistant. The intents call the panel's `esphome.guition_homelab_hub_stopwatch_*` actions, so
+if you renamed the device (`device_name`), change that prefix to match.
+
+## 6. Add the panel
 
 After the first flash ([install-panel.md](install-panel.md)), Home Assistant discovers the panel. Add it with
 the `api_encryption_key` from your `esphome/secrets.yaml`, then:

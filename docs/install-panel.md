@@ -84,7 +84,7 @@ release expects. That takes a minute. Leave it powered.
 ## 6. Add it to Home Assistant
 
 Home Assistant discovers the panel (ESPHome integration). Add it with your `api_encryption_key`, and turn on
-**Allow the device to perform Home Assistant actions** (see [home-assistant.md](home-assistant.md#5-add-the-panel)).
+**Allow the device to perform Home Assistant actions** (see [home-assistant.md](home-assistant.md#6-add-the-panel)).
 
 ## Updates
 
