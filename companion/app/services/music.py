@@ -9,11 +9,19 @@ entity, and returns small, flat pages the panel can render as fixed rows.
 """
 from __future__ import annotations
 
+import asyncio
+import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from app.config import Settings
-from app.services._common import TTLCache, compact_text
+from app.config import SUPERVISOR_WS_URL, Settings
+from app.services._common import LazyHttpClient, TTLCache, compact_text
 from app.services.ha_ws import AuthenticatedWS, HomeAssistantWS
+
+LOGGER = logging.getLogger(__name__)
+OFFLINE_STATES = {"unavailable", "unknown", ""}
+# Longest queue a tapped song starts: the rest of the list after it, capped so Music Assistant stays quick.
+PLAY_MAX_TRACKS = 300
 
 TITLE_MAX = 60
 
@@ -22,6 +30,115 @@ TABS = {
     "playlists": ("playlist",),
     "songs": ("track", "song"),
 }
+
+
+def _parse_iso(text: Any) -> Optional[datetime]:
+    try:
+        dt = datetime.fromisoformat(str(text))
+    except (TypeError, ValueError):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _num(value: Any) -> Optional[float]:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def now_playing(state: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, Any]:
+    """An HA media_player state -> what the panel's now-playing card needs (short keys).
+
+    `el` is the elapsed time at the moment of the reply: HA only refreshes media_position on state changes,
+    so the companion adds the time since media_position_updated_at while playing.
+    """
+    attrs = state.get("attributes") or {}
+    st = str(state.get("state") or "")
+    pos = _num(attrs.get("media_position"))
+    dur = _num(attrs.get("media_duration"))
+    elapsed = pos
+    if pos is not None and st == "playing":
+        at = _parse_iso(attrs.get("media_position_updated_at"))
+        if at is not None:
+            elapsed = pos + max(0.0, ((now or datetime.now(timezone.utc)) - at).total_seconds())
+    if elapsed is not None and dur:
+        elapsed = min(elapsed, dur)
+    vol = _num(attrs.get("volume_level"))
+    return {
+        "st": st,
+        "n": _short(attrs.get("friendly_name") or state.get("entity_id") or ""),
+        "t": _short(attrs.get("media_title") or ""),
+        "a": _short(attrs.get("media_artist") or ""),
+        "al": _short(attrs.get("media_album_name") or ""),
+        "pic": str(attrs.get("entity_picture") or ""),
+        "vol": round(vol, 3) if vol is not None else -1,
+        "el": round(elapsed, 1) if elapsed is not None else -1,
+        "dur": round(dur, 1) if dur else 0,
+        "sh": bool(attrs.get("shuffle")),
+        "rp": str(attrs.get("repeat") or "off"),
+    }
+
+
+def player_kind(state: Dict[str, Any]) -> str:
+    """Icon hint for the picker: tv, display or speaker."""
+    attrs = state.get("attributes") or {}
+    name = f"{state.get('entity_id', '')} {attrs.get('friendly_name', '')}".lower()
+    if attrs.get("device_class") == "tv" or any(k in name for k in ("tv", "oled", "webos")):
+        return "tv"
+    if "display" in name or "hub" in name:
+        return "display"
+    return "speaker"
+
+
+def pick_players(registry: List[Dict[str, Any]], states: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Music Assistant players that are online, one per name, the playing ones first.
+
+    Music Assistant leaves stale media_player entities behind when a player is re-added; those have no
+    mass_player_type attribute, so a duplicate name keeps the entity that has one.
+    """
+    ma_ids = {
+        e["entity_id"] for e in registry
+        if e.get("platform") == "music_assistant" and str(e.get("entity_id", "")).startswith("media_player.")
+        and not e.get("disabled_by")
+    }
+    by_name: Dict[str, Dict[str, Any]] = {}
+    offline = 0
+    for s in states:
+        eid = s.get("entity_id")
+        if eid not in ma_ids:
+            continue
+        st = str(s.get("state") or "")
+        if st in OFFLINE_STATES:
+            offline += 1
+            continue
+        attrs = s.get("attributes") or {}
+        name = _short(attrs.get("friendly_name") or eid)
+        row = {"e": eid, "n": name, "st": st, "t": _short(attrs.get("media_title") or ""), "k": player_kind(s),
+               "_ma": "mass_player_type" in attrs}
+        prev = by_name.get(name.lower())
+        if prev is None or (row["_ma"] and not prev["_ma"]):
+            by_name[name.lower()] = row
+    order = {"playing": 0, "buffering": 0, "paused": 1}
+    items = sorted(by_name.values(), key=lambda r: (order.get(r["st"], 2), r["n"].lower()))
+    for r in items:
+        r.pop("_ma", None)
+    return {"items": items, "offline": offline}
+
+
+def track_ids(node: Dict[str, Any], start: int = 0, limit: int = PLAY_MAX_TRACKS) -> List[str]:
+    """Playable leaf items (tracks) of a folder from `start`, for a play-from-here queue."""
+    out: List[str] = []
+    idx = -1
+    for child in node.get("children") or []:
+        idx += 1
+        if idx < start:
+            continue
+        if child.get("can_play") and not child.get("can_expand") and child.get("media_content_id"):
+            out.append(str(child["media_content_id"]))
+            if len(out) >= limit:
+                break
+    return out
 
 
 def _short(text: Any) -> str:
@@ -80,6 +197,18 @@ class MusicBrowser:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._cache = TTLCache[tuple[str, str], Dict[str, Any]](64)
+        self._players_cache = TTLCache[str, Dict[str, Any]](1)
+        self._http = LazyHttpClient(timeout=4.0)
+        self._tasks: set[asyncio.Task[Any]] = set()
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    @property
+    def rest_base(self) -> str:
+        if self.settings.ha_ws_url == SUPERVISOR_WS_URL:
+            return "http://supervisor/core"
+        return self.settings.ha_base_url.rstrip("/")
 
     @property
     def configured(self) -> bool:
@@ -109,8 +238,8 @@ class MusicBrowser:
         self._cache.put((media_id, media_type), node)
         return node
 
-    async def browse(self, tab: str = "", media_id: str = "", media_type: str = "",
-                     offset: int = 0, limit: int = 7) -> Dict[str, Any]:
+    async def _folder(self, tab: str = "", media_id: str = "", media_type: str = "") -> Dict[str, Any]:
+        """The whole browse node for a tab root or a folder (cached)."""
         async def browse_tab(sess: Optional[AuthenticatedWS] = None) -> Dict[str, Any]:
             root = await self._browse_node(sess=sess)
             child = find_tab_child(root, tab)
@@ -127,13 +256,66 @@ class MusicBrowser:
             # Reuse one websocket while resolving both levels of a cold library.
             async with self._ws().session() as sess:
                 node = await browse_tab(sess)
-        return page(node, max(0, offset), max(1, min(limit, 20)))
+        return node
 
-    async def players(self) -> List[Dict[str, str]]:
-        """Music Assistant media_player entities (to pick MUSIC_BROWSE_ENTITY)."""
-        entries = await self._ws().call({"type": "config/entity_registry/list"})
-        return [
-            {"entity_id": e["entity_id"], "name": e.get("name") or e.get("original_name") or ""}
-            for e in entries
-            if e.get("platform") == "music_assistant" and e.get("entity_id", "").startswith("media_player.")
-        ]
+    async def browse(self, tab: str = "", media_id: str = "", media_type: str = "",
+                     offset: int = 0, limit: int = 7) -> Dict[str, Any]:
+        node = await self._folder(tab, media_id, media_type)
+        return page(node, max(0, offset), max(1, min(limit, 50)))
+
+    async def now(self, entity_id: str) -> Dict[str, Any]:
+        """Now playing on one player, read from HA's REST state (cheap enough to poll every second)."""
+        resp = await self._http().get(f"{self.rest_base}/api/states/{entity_id}",
+                                      headers={"Authorization": f"Bearer {self.settings.ha_token}"})
+        if resp.status_code == 404:
+            raise LookupError(entity_id)
+        resp.raise_for_status()
+        return now_playing(resp.json())
+
+    def _spawn(self, coro: Any) -> None:
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _service(self, sess: AuthenticatedWS, domain: str, service: str, entity_id: str,
+                       **data: Any) -> None:
+        await sess.call({"type": "call_service", "domain": domain, "service": service,
+                         "service_data": data, "target": {"entity_id": entity_id}})
+
+    async def play(self, entity_id: str, tab: str = "", media_id: str = "", media_type: str = "",
+                   index: int = 0, shuffle: bool = False) -> Dict[str, Any]:
+        """Start a folder's tracks on a player from `index` on, so playback carries on through the list.
+
+        Music Assistant's play_media takes a list of items; enqueue=replace swaps the player's queue for it.
+        The service call runs in the background: resolving a few hundred tracks can outlast the panel's
+        HTTP timeout, and the panel follows the result through the now-playing poll anyway.
+        """
+        node = await self._folder(tab, media_id, media_type)
+        ids = track_ids(node, 0 if shuffle else max(0, index))
+        if not ids:
+            raise LookupError("nothing playable here")
+
+        async def run() -> None:
+            try:
+                async with HomeAssistantWS(self.settings.ha_websocket_url, self.settings.ha_token,
+                                           timeout=30.0).session() as sess:
+                    await self._service(sess, "media_player", "shuffle_set", entity_id, shuffle=shuffle)
+                    await self._service(sess, "music_assistant", "play_media", entity_id,
+                                        media_id=ids, enqueue="replace")
+            except Exception as exc:
+                LOGGER.warning("music_play_failed on %s: %s", entity_id, exc)
+
+        self._spawn(run())
+        return {"ok": True, "n": len(ids)}
+
+    async def players(self) -> Dict[str, Any]:
+        """Online Music Assistant players for the panel's speaker picker."""
+        hit = self._players_cache.get("p", max_age=3)
+        if hit is not None:
+            return hit
+        async with self._ws().session() as sess:
+            registry = await sess.call({"type": "config/entity_registry/list"})
+            states = await sess.call({"type": "get_states"})
+        result = pick_players(registry, states)
+        self._players_cache.put("p", result)
+        return result

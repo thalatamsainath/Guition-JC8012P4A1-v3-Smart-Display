@@ -51,7 +51,7 @@ accent_idx = ACCENTS.index(args.accent)
 for pattern in ("page_*.yaml", "overlay_*.yaml"):
     for f in (src / "packages").glob(pattern):
         shutil.copy(f, out / "packages" / f.name)
-for f in ("homelab.yaml", "home_entities.yaml", "music_entities.yaml", "music_browser.yaml", "rail_board.yaml", "camera_live.yaml", "today.yaml"):
+for f in ("homelab.yaml", "home_entities.yaml", "music_entities.yaml", "rail_board.yaml", "camera_live.yaml", "today.yaml"):
     shutil.copy(src / "packages" / f, out / "packages" / f)
 
 # Settings > Thread scripts: no settings_open/coprocessor_update in the preview.
@@ -270,7 +270,6 @@ sample = """
       - lvgl.label.update: {id: music_title_lbl, text: "Weightless"}
       - lvgl.label.update: {id: music_artist_lbl, text: "Marconi Union"}
       - lvgl.label.update: {id: music_play_btn_lbl, text: "\\uE034"}
-      - lvgl.widget.update: {id: spk_btn_1, state: {checked: true}}
       - lambda: |-
           lv_slider_set_value(id(music_progress), 370, LV_ANIM_OFF);
           lv_label_set_text(id(music_elapsed_lbl), "1:23");
@@ -282,7 +281,7 @@ sample = """
           id(sp1_duration).publish_state(225);
           id(sp1_position).publish_state(83);
       - lvgl.tileview.select: {id: main_tileview, tile_id: tile_music}
-      - script.execute: br_load
+      - lambda: 'music_ui::reload();'
       - delay: 4s
       - snapshot.take: {id: main_display, filename: "%s_music.bmp"}
       - script.execute: {id: br_select_tab, tab: "songs"}

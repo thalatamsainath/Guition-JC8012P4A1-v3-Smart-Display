@@ -96,7 +96,7 @@ font:
     id: font_material_icons
     size: 25
     bpp: 4
-    glyphs: ["\uE029", "\uE02B", "\uE04B", "\uE1DB", "\uE405", "\uE570", "\uE5CC", "\uE88A", "\uE0F0", "\uEA41", "\uF061", "\uEB3B", "\uEFFD", "\uE430", "\uEBDB", "\uEFD8", "\uE15B", "\uE145", "\uE8AC", "\uE037", "\uE32D", "\uE04D", "\uE050", "\uE03D", "\uE8B5", "\uE5D5", "\uE5C4", "\uE5CB", "\uE2C7", "\uE8B6", "\uE002", "\uF04E", "\uE034", "\uE412", "\uE8B8", "\uE5CD", "\uE63E", "\uE648", "\uE322", "\uE913", "\uE925", "\uE518", "\uE40A", "\uE88E", "\uE429", "\uE1AE", "\uEF44", "\uE5C8", "\uEB37", "\uE1C1", "\uEA0B", "\uE9E4", "\uE5CA", "\uE837", "\uE836", "\uF076", "\uE875", "\uE627", "\uE30D", "\uF053", "\uE1A7", "\uE1AA", "\uE1A9", "\uEB2F", "\uE897", "\uE328", "\uE1D8", "\uEBE1", "\uEBD6", "\uEBE4", "\uE73C", "\uE8F4", "\uE8F5", "\uEBBA", "\uE337", "\uE334", "\uE32C", "\uF01F", "\uE51E", "\uEB31", "\uE88B", "\uE202", "\uEBE3", "\uEBDF", "\uE047", "\uE872", "\uE878", "\uE834", "\uE835", "\uE7F4", "\uF02A", "\uF0FF", "\uEF55", "\uE9F4", "\uE9E0", "\uE5DB", "\uE5D8", "\uE838", "\uE335", "\uE9BA", "\uE8D7", "\uE425", "\uE855", "\uE7F7"]
+    glyphs: ["\uE029", "\uE02B", "\uE04B", "\uE1DB", "\uE405", "\uE570", "\uE5CC", "\uE88A", "\uE0F0", "\uEA41", "\uF061", "\uEB3B", "\uEFFD", "\uE430", "\uEBDB", "\uEFD8", "\uE15B", "\uE145", "\uE8AC", "\uE037", "\uE32D", "\uE04D", "\uE050", "\uE03D", "\uE8B5", "\uE5D5", "\uE5C4", "\uE5CB", "\uE2C7", "\uE8B6", "\uE002", "\uF04E", "\uE034", "\uE412", "\uE8B8", "\uE5CD", "\uE63E", "\uE648", "\uE322", "\uE913", "\uE925", "\uE518", "\uE40A", "\uE88E", "\uE429", "\uE1AE", "\uEF44", "\uE5C8", "\uEB37", "\uE1C1", "\uEA0B", "\uE9E4", "\uE5CA", "\uE837", "\uE836", "\uF076", "\uE875", "\uE627", "\uE30D", "\uF053", "\uE1A7", "\uE1AA", "\uE1A9", "\uEB2F", "\uE897", "\uE328", "\uE1D8", "\uEBE1", "\uEBD6", "\uEBE4", "\uE73C", "\uE8F4", "\uE8F5", "\uEBBA", "\uE337", "\uE334", "\uE32C", "\uF01F", "\uE51E", "\uEB31", "\uE88B", "\uE202", "\uEBE3", "\uEBDF", "\uE047", "\uE872", "\uE878", "\uE834", "\uE835", "\uE7F4", "\uF02A", "\uF0FF", "\uEF55", "\uE9F4", "\uE9E0", "\uE5DB", "\uE5D8", "\uE838", "\uE335", "\uE9BA", "\uE8D7", "\uE425", "\uE855", "\uE7F7", "\uE5CF", "\uE043", "\uE040", "\uE041", "\uE01D", "\uE333", "\uE32F"]
   # Small inline icons on Home: presence, humidity, radiator heating.
   - file: "https://raw.githubusercontent.com/google/material-design-icons/f7bd4f25f3764883717c09a1fd867f560c9a9581/font/MaterialIcons-Regular.ttf"
     id: font_icons_sm
@@ -723,6 +723,7 @@ lvgl:
       - !include overlay_timer.yaml
       - !include overlay_clean.yaml
       - !include overlay_ota.yaml
+      - !include overlay_music_speakers.yaml
 
   # A single opaque backdrop is cheapest to redraw during a swipe.
   pages:
@@ -757,7 +758,7 @@ lvgl:
                           id(rail_close_search).execute();
                           id(rail_close_train).execute();
                         }
-                        if (tile == id(tile_music)) id(refresh_progress).execute();
+                        if (tile == id(tile_music)) music_ui::render_progress();
                         if (tile != id(tile_cameras)) async_image::stop_stream();
                         const std::pair<lv_obj_t *, lv_obj_t *> tabs[] = {
                           {id(tile_today), id(tab_btn_today)}, {id(tile_home), id(tab_btn_home)},

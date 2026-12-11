@@ -9,7 +9,10 @@ import unittest
 
 from app.config import Settings
 from app.services.ha_ws import AuthenticatedWS
-from app.services.music import MusicBrowser, find_tab_child, page, simplify_item
+from datetime import datetime, timezone
+
+from app.services.music import (MusicBrowser, find_tab_child, now_playing, page, pick_players, simplify_item,
+                                track_ids)
 
 ROOT = {
     "title": "Music Assistant",
@@ -91,6 +94,45 @@ class TestMusicWebsocket(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sessions_opened, 1)
         self.assertEqual(len(calls), 2)
         self.assertEqual(res["title"], "Playlists")
+
+
+class TestPlayersAndNow(unittest.TestCase):
+    def test_pick_players_hides_offline_and_stale_duplicates(self) -> None:
+        reg = [{"entity_id": f"media_player.{n}", "platform": "music_assistant"} for n in ("av_receiver", "kd", "kd_old", "mac", "tv")]
+        reg.append({"entity_id": "media_player.cast", "platform": "cast"})
+        states = [
+            {"entity_id": "media_player.av_receiver", "state": "idle", "attributes": {"friendly_name": "AV receiver", "mass_player_type": "player"}},
+            {"entity_id": "media_player.kd_old", "state": "idle", "attributes": {"friendly_name": "Kitchen display"}},
+            {"entity_id": "media_player.kd", "state": "idle", "attributes": {"friendly_name": "Kitchen display", "mass_player_type": "player"}},
+            {"entity_id": "media_player.mac", "state": "unavailable", "attributes": {"friendly_name": "Mac"}},
+            {"entity_id": "media_player.tv", "state": "playing", "attributes": {"friendly_name": "65\" OLED", "media_title": "Song", "mass_player_type": "player"}},
+            {"entity_id": "media_player.cast", "state": "idle", "attributes": {"friendly_name": "Cast"}},
+        ]
+        res = pick_players(reg, states)
+        self.assertEqual(res["offline"], 1)
+        self.assertEqual([r["e"] for r in res["items"]], ["media_player.tv", "media_player.av_receiver", "media_player.kd"])
+        self.assertEqual(res["items"][0], {"e": "media_player.tv", "n": "65\" OLED", "st": "playing", "t": "Song", "k": "tv"})
+        self.assertEqual(res["items"][2]["k"], "display")
+
+    def test_now_playing_adds_time_since_update(self) -> None:
+        st = {"entity_id": "media_player.x", "state": "playing", "attributes": {
+            "friendly_name": "AV receiver", "media_title": "T", "media_artist": "A", "media_position": 10,
+            "media_position_updated_at": "2026-01-01T00:00:00+00:00", "media_duration": 200,
+            "volume_level": 0.42, "shuffle": True, "repeat": "all"}}
+        res = now_playing(st, now=datetime(2026, 1, 1, 0, 0, 5, tzinfo=timezone.utc))
+        self.assertEqual((res["el"], res["dur"], res["vol"], res["sh"], res["rp"]), (15.0, 200.0, 0.42, True, "all"))
+        idle = now_playing({"state": "idle", "attributes": {}})
+        self.assertEqual((idle["el"], idle["dur"], idle["vol"], idle["t"]), (-1, 0, -1, ""))
+
+    def test_track_ids_from_index_skip_folders(self) -> None:
+        node = {"children": [
+            {"media_content_id": "t0", "can_play": True},
+            {"media_content_id": "folder", "can_play": True, "can_expand": True},
+            {"media_content_id": "t2", "can_play": True},
+            {"media_content_id": "t3", "can_play": True},
+        ]}
+        self.assertEqual(track_ids(node, 2), ["t2", "t3"])
+        self.assertEqual(track_ids(node, 0, limit=2), ["t0", "t2"])
 
 
 if __name__ == "__main__":

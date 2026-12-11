@@ -42,7 +42,10 @@ enum class Slot : uint8_t {
   MUSIC_BROWSE = 5,
   HEALTH = 6,
   TODAY = 7,
-  COUNT = 8,
+  MUSIC_NOW = 8,
+  MUSIC_PLAYERS = 9,
+  MUSIC_CMD = 10,
+  COUNT = 11,
 };
 
 namespace detail {
@@ -58,6 +61,7 @@ struct SlotState {
   bool pending{false};
   std::string pending_url;
   size_t pending_max_bytes{MAX_HTTP_BYTES};
+  bool pending_post{false};  // POST with an empty body (companion action endpoints)
 
   bool ready{false};
   int ready_status{0};  // HTTP status (>0) or <=0 on transport/network error
@@ -68,7 +72,7 @@ struct RuntimeState {
   SemaphoreHandle_t lock{nullptr};
   TaskHandle_t worker{nullptr};
   uint8_t *rx_buf{nullptr};
-  std::atomic<uint8_t> ready_mask{0};
+  std::atomic<uint16_t> ready_mask{0};
   std::atomic<int8_t> companion_ok{-1};     // -1 = unknown, 0 = unreachable, 1 = reachable
   std::atomic<uint32_t> last_ok_ms{0};
   std::atomic<int32_t> last_ms{-1};
@@ -83,12 +87,12 @@ inline RuntimeState &state() {
 }
 
 inline int http_get_body(const std::string &url, uint8_t *rx_buf, size_t max_bytes, size_t &out_len,
-                         bool &out_reached) {
+                         bool &out_reached, bool post = false) {
   out_len = 0;
   out_reached = false;
   esp_http_client_config_t cfg{};
   cfg.url = url.c_str();
-  cfg.method = HTTP_METHOD_GET;
+  cfg.method = post ? HTTP_METHOD_POST : HTTP_METHOD_GET;
   cfg.timeout_ms = HTTP_TIMEOUT_MS;
   cfg.buffer_size = 1024;
   cfg.buffer_size_tx = 512;
@@ -161,6 +165,7 @@ inline void worker_task(void * /*arg*/) {
     std::string url;
     size_t max_bytes = MAX_HTTP_BYTES;
     uint32_t seq = 0;
+    bool post = false;
     const char *name = "";
 
     xSemaphoreTake(st.lock, portMAX_DELAY);
@@ -169,6 +174,7 @@ inline void worker_task(void * /*arg*/) {
         picked = static_cast<int>(i);
         url = st.slots[i].pending_url;
         max_bytes = st.slots[i].pending_max_bytes;
+        post = st.slots[i].pending_post;
         seq = st.slots[i].req_seq;
         name = st.slots[i].name;
         st.slots[i].pending = false;
@@ -185,7 +191,7 @@ inline void worker_task(void * /*arg*/) {
     const int64_t t0 = esp_timer_get_time();
     size_t body_len = 0;
     bool reached = false;
-    const int status = http_get_body(url, st.rx_buf, std::min(max_bytes, MAX_HTTP_BYTES), body_len, reached);
+    const int status = http_get_body(url, st.rx_buf, std::min(max_bytes, MAX_HTTP_BYTES), body_len, reached, post);
     const long ms = static_cast<long>((esp_timer_get_time() - t0) / 1000);
 
     // Every companion call updates live reachability (an oversized HTTP response still reached the server).
@@ -239,7 +245,7 @@ inline void worker_task(void * /*arg*/) {
       slot.ready_status = status;
       slot.ready_body = std::move(body);
       slot.ready = true;
-      st.ready_mask.fetch_or(static_cast<uint8_t>(1U << picked), std::memory_order_release);
+      st.ready_mask.fetch_or(static_cast<uint16_t>(1U << picked), std::memory_order_release);
     }
     xSemaphoreGive(st.lock);
   }
@@ -254,6 +260,7 @@ inline void init() {
   }
   static const char *const NAMES[static_cast<size_t>(Slot::COUNT)] = {
       "cam_list", "proxmox", "rail_board", "rail_search", "rail_train", "music_browse", "health", "today",
+      "music_now", "music_players", "music_cmd",
   };
   for (size_t i = 0; i < static_cast<size_t>(Slot::COUNT); i++) {
     st.slots[i].name = NAMES[i];
@@ -282,7 +289,8 @@ inline void init() {
            static_cast<unsigned>(Slot::COUNT), static_cast<unsigned>(detail::MAX_HTTP_BYTES / 1024));
 }
 
-inline void fetch(Slot slot_id, const std::string &url, size_t max_bytes = detail::MAX_HTTP_BYTES) {
+inline void fetch(Slot slot_id, const std::string &url, size_t max_bytes = detail::MAX_HTTP_BYTES,
+                  bool post = false) {
   auto &st = detail::state();
   const size_t idx = static_cast<size_t>(slot_id);
   if (!st.initialized || idx >= static_cast<size_t>(Slot::COUNT) || url.empty()) {
@@ -293,11 +301,12 @@ inline void fetch(Slot slot_id, const std::string &url, size_t max_bytes = detai
   slot.req_seq++;
   slot.pending_url = url;
   slot.pending_max_bytes = std::min(max_bytes, detail::MAX_HTTP_BYTES);
+  slot.pending_post = post;
   slot.pending = true;
   slot.ready = false;
   slot.ready_body.clear();
   slot.ready_body.shrink_to_fit();
-  st.ready_mask.fetch_and(static_cast<uint8_t>(~(1U << idx)), std::memory_order_acq_rel);
+  st.ready_mask.fetch_and(static_cast<uint16_t>(~(1U << idx)), std::memory_order_acq_rel);
   xSemaphoreGive(st.lock);
   xTaskNotifyGive(st.worker);
 }
@@ -334,7 +343,7 @@ inline bool take_ready(Slot slot_id, int &out_status, std::string &out_body) {
   if (!st.initialized || idx >= static_cast<size_t>(Slot::COUNT)) {
     return false;
   }
-  const uint8_t bit = static_cast<uint8_t>(1U << idx);
+  const uint16_t bit = static_cast<uint16_t>(1U << idx);
   if ((st.ready_mask.load(std::memory_order_acquire) & bit) == 0) {
     return false;
   }
@@ -348,7 +357,7 @@ inline bool take_ready(Slot slot_id, int &out_status, std::string &out_body) {
     slot.ready = false;
     ok = true;
   }
-  st.ready_mask.fetch_and(static_cast<uint8_t>(~bit), std::memory_order_release);
+  st.ready_mask.fetch_and(static_cast<uint16_t>(~bit), std::memory_order_release);
   xSemaphoreGive(st.lock);
   return ok;
 }

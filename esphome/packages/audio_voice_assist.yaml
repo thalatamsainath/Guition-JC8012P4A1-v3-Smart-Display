@@ -29,6 +29,15 @@ speaker:
     sample_rate: 16000
     bits_per_sample: 16bit
     channel: mono
+  # One hardware output, two inputs: announcements (Assist replies, timer chime) mix over music. Everything stays
+  # at 16 kHz mono because the microphone shares the I2S bus; Home Assistant transcodes music to match.
+  - platform: mixer
+    id: panel_mixer
+    output_speaker: panel_speaker
+    num_channels: 1
+    source_speakers:
+      - id: panel_announce_spk
+      - id: panel_music_spk
 
 microphone:
   - platform: i2s_audio
@@ -89,8 +98,14 @@ media_player:
     volume_initial: 70%
     buffer_size: 24000
     announcement_pipeline:
-      speaker: panel_speaker
+      speaker: panel_announce_spk
       format: WAV
+      sample_rate: 16000
+      num_channels: 1
+    # Music (e.g. from Music Assistant through its Home Assistant player provider).
+    media_pipeline:
+      speaker: panel_music_spk
+      format: FLAC
       sample_rate: 16000
       num_channels: 1
     files:
@@ -110,6 +125,19 @@ media_player:
             voice_assistant.is_running:
           then:
             - script.stop: hide_assist_pill
+    # Music: amp on while it plays; the wake word listens again once it stops (the audio is half-duplex).
+    on_play:
+      - script.stop: speaker_amp_off
+      - if:
+          condition:
+            lambda: 'return !id(panel_media_player).is_muted();'
+          then:
+            - switch.turn_on: speaker_amp_enable
+      - script.stop: mww_maybe_start
+      - micro_wake_word.stop:
+    on_pause:
+      - script.execute: speaker_amp_off
+      - script.execute: mww_maybe_start
     on_idle:
       - script.execute: speaker_amp_off
       - script.execute: mww_maybe_start
@@ -119,7 +147,9 @@ media_player:
     on_unmute:
       - if:
           condition:
-            lambda: 'return id(panel_media_player).state == media_player::MEDIA_PLAYER_STATE_ANNOUNCING;'
+            lambda: |-
+              return id(panel_media_player).state == media_player::MEDIA_PLAYER_STATE_ANNOUNCING ||
+                     id(panel_media_player).state == media_player::MEDIA_PLAYER_STATE_PLAYING;
           then:
             - script.stop: speaker_amp_off
             - switch.turn_on: speaker_amp_enable
@@ -260,13 +290,15 @@ script:
           condition:
             lambda: >-
               return id(panel_speaker).is_stopped()
-                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING;
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING;
       - delay: 250ms
       - if:
           condition:
             lambda: >-
               return id(panel_speaker).is_stopped()
-                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING;
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING;
           then:
             - switch.turn_off: speaker_amp_enable
 
@@ -279,7 +311,8 @@ script:
             lambda: >-
               return !id(va).is_running()
                   && id(panel_speaker).is_stopped()
-                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING;
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING;
       - if:
           condition:
             and:
@@ -289,6 +322,7 @@ script:
               - lambda: >-
                   return id(panel_speaker).is_stopped()
                       && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING
                       && !clock_tools::is_ringing();
           then:
             - micro_wake_word.start:
@@ -379,6 +413,11 @@ script:
                             id: assist_pill_text
                             text: "Tap to dismiss"
                             hidden: false
+                        - if:
+                            condition:
+                              lambda: 'return id(panel_media_player).state == media_player::MEDIA_PLAYER_STATE_PLAYING;'
+                            then:
+                              - media_player.pause: panel_media_player
                         - micro_wake_word.stop:
                         - wait_until:
                             timeout: 2s
@@ -395,7 +434,8 @@ script:
             lambda: >-
               return !id(va).is_running()
                   && id(panel_speaker).is_stopped()
-                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING;
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_ANNOUNCING
+                  && id(panel_media_player).state != media_player::MEDIA_PLAYER_STATE_PLAYING;
       - script.execute: mww_maybe_start
       - if:
           condition:

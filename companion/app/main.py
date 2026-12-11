@@ -56,6 +56,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         radar.aclose(),
         scrypted.aclose(),
         artwork.aclose(),
+        music.aclose(),
         rail.aclose(),
         return_exceptions=True,
     )
@@ -241,7 +242,7 @@ async def api_music_browse(
     id: str = Query(default="", max_length=512),
     type: str = Query(default="", max_length=64),
     offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=7, ge=1, le=20),
+    limit: int = Query(default=7, ge=1, le=50),
 ) -> Dict[str, Any]:
     """One page of the music library for the panel: a tab root, or any folder by id/type."""
     if not music.configured:
@@ -257,9 +258,49 @@ async def api_music_browse(
         raise HTTPException(status_code=502, detail="browse_failed") from exc
 
 
+MEDIA_PLAYER_ID = r"^media_player\.[a-z0-9_]+$"
+
+
+@app.get("/api/music/now")
+async def api_music_now(entity: str = Query(..., pattern=MEDIA_PLAYER_ID)) -> Dict[str, Any]:
+    """Now playing on one player: the panel polls this for the speaker picked in its picker."""
+    if not music.settings.ha_token:
+        raise HTTPException(status_code=503, detail="set HA_TOKEN")
+    try:
+        return await music.now(entity)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="no_such_player") from exc
+    except Exception as exc:
+        LOGGER.warning("now_failed: %s", exc)
+        raise HTTPException(status_code=502, detail="now_failed") from exc
+
+
+@app.post("/api/music/play", dependencies=[Depends(require_action_auth)])
+async def api_music_play(
+    entity: str = Query(..., pattern=MEDIA_PLAYER_ID),
+    tab: str = Query(default="", pattern="^(|playlists|songs)$"),
+    id: str = Query(default="", max_length=512),
+    type: str = Query(default="", max_length=64),
+    index: int = Query(default=0, ge=0),
+    shuffle: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """Play a folder's tracks from `index` on (or all of them shuffled), replacing the player's queue."""
+    if not music.configured:
+        raise HTTPException(status_code=503, detail="set HA_TOKEN and MUSIC_BROWSE_ENTITY")
+    if not tab and not id:
+        raise HTTPException(status_code=422, detail="tab or id required")
+    try:
+        return await music.play(entity, tab=tab, media_id=id, media_type=type, index=index, shuffle=shuffle)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        LOGGER.warning("play_failed: %s", exc)
+        raise HTTPException(status_code=502, detail="play_failed") from exc
+
+
 @app.get("/api/music/players")
 async def api_music_players() -> Any:
-    """Music Assistant player entities, to choose MUSIC_BROWSE_ENTITY."""
+    """Online Music Assistant players for the panel's speaker picker."""
     if not music.settings.ha_token:
         raise HTTPException(status_code=503, detail="set HA_TOKEN")
     try:

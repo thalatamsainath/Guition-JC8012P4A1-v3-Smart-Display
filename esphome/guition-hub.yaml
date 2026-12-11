@@ -5,7 +5,7 @@ substitutions:
   device_name: "guition-homelab-hub"
   friendly_name: "Guition Homelab Hub"
   # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
-  app_version: "1.1.0-beta20"
+  app_version: "1.1.0-beta22"
 
   # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
   # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).
@@ -72,12 +72,8 @@ substitutions:
   # Music Assistant speakers the panel can switch between (Music page "Playing on").
   # Use the Music Assistant media_player entities. Tapping a speaker makes it the one the
   # panel controls and moves the queue there if something is playing.
-  music_speaker_1_name: "Living room"
-  music_speaker_1_entity: "media_player.living_room_speaker"
-  music_speaker_2_name: "Bedroom"
-  music_speaker_2_entity: "media_player.bedroom_speaker"
-  music_speaker_3_name: "Kitchen"
-  music_speaker_3_entity: "media_player.kitchen_speaker"
+  # Player the Music page starts on ("entity|name"); after that the speaker picker remembers the last one.
+  music_default_player: "media_player.living_room_speaker|Living room speaker"
 
   # Companion base URL (HA add-on or host)
   companion_url: !secret companion_base_url
@@ -106,6 +102,7 @@ esphome:
     - touch_firmware.h
     - panel_task.h
     - music_helpers.h
+    - music_ui.h
     - lvgl_pie_blend.h  # ESP32-P4 PIE 128-bit SIMD RGB565 blend handler in IRAM
     - lvgl_rotation.h   # 90° rotation straight into the framebuffer: guarded PPA, tiled CPU fallback
     - page_slide.h      # 60 fps Core 0 snapshot-based DMA2D M2M page-slide compositor + swipe gestures
@@ -139,7 +136,7 @@ esphome:
                 {id(tile_today), id(tile_home), id(tile_homelab), id(tile_music), id(tile_transit), id(tile_cameras)},
                 {id(settings_scrim), id(clean_scrim), id(rail_search_panel), id(rail_train_panel), id(ota_scrim),
                  id(conn_scrim), id(nightstand_scrim), id(light_ctrl_scrim), id(rad_ctrl_scrim), id(today_cal_popup), id(today_todo_popup),
-                 id(timer_scrim)});
+                 id(timer_scrim), id(music_spk_scrim)});
 
             // Light palette in theme_palette::Token order (the runtime theme recolours these at draw time).
             theme_palette::install({${ui_bg}, ${ui_card}, ${ui_card_border}, ${ui_inset}, ${ui_pressed}, ${ui_track},
@@ -182,7 +179,23 @@ esphome:
                  []() { id(timer_ring_chime).execute(); },
                  []() { id(timer_on_ring_end).execute(); },
                  []() { id(timer_publish_sensors).execute(); }});
-            if (id(music_progress) != nullptr) lv_obj_set_ext_click_area(id(music_progress), 14);
+            music_ui::install(
+                {id(music_album_art), id(music_title_lbl), id(music_artist_lbl), id(music_album_lbl),
+                 id(music_play_btn_lbl), id(music_progress), id(music_elapsed_lbl), id(music_duration_lbl),
+                 id(music_vol_slider), id(music_vol_lbl), id(music_shuffle_btn), id(music_repeat_btn),
+                 id(music_repeat_lbl), id(music_picker_name), id(music_picker_icon),
+                 id(music_lib_list), id(music_lib_title), id(music_lib_count), id(music_lib_back),
+                 id(music_lib_playall), id(music_lib_shuffle), id(music_lib_status),
+                 id(music_tab_playlists), id(music_tab_songs),
+                 id(music_spk_scrim), id(music_spk_list), id(music_spk_footer), 564, 394},
+                {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_material_icons)->get_lv_font()},
+                {[]() { return id(music_player).state; },
+                 [](const std::string &e, const std::string &n) { id(music_pick).execute(e, n); },
+                 []() {
+                   return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_music) && !id(panel_screen_off) &&
+                          !id(nightstand_open);
+                 }},
+                "${companion_url}", id(image_blank)->get_lv_image_dsc());
             if (id(bt_enable_switch).state) id(ble_core)->enable();
             p4_rtsp_cam::init(id(bus_a)->get_port(), "${rtsp_camera_user}", "${rtsp_camera_password}");
             p4_rtsp_cam::set_enabled(id(rtsp_camera_switch).state);
@@ -348,7 +361,6 @@ interval:
     then:
       - lambda: |-
           if (async_image::has_ready()) {
-            bool failed = false;
             bool radar_changed = false;
             if (const auto *dsc = async_image::take_ready(async_image::Slot::RADAR, nullptr, &radar_changed)) {
               id(radar_updated_at) = millis();
@@ -377,22 +389,8 @@ interval:
                 lv_image_set_src(target, dsc);
               }
             }
-            // Album art: apply only the answer to the latest request, so a download for a speaker the user
-            // has swiped away from (or one that has since gone idle) never lands on the current card.
-            if (const auto *dsc = async_image::take_ready_for(async_image::Slot::ART, id(art_want_seq), &failed)) {
-              id(art_want_seq) = 0;
-              id(art_fail_pic).clear();
-              id(art_fail_ms) = 0;
-              lv_image_set_src(id(music_album_art), dsc);
-            } else if (failed) {
-              id(art_want_seq) = 0;
-              id(art_speaker) = -1;
-              id(art_loaded_url).clear();
-              id(art_fail_pic) = id(music_picture);
-              id(art_fail_ms) = millis();
-              lv_image_set_src(id(music_album_art), id(image_blank)->get_lv_image_dsc());
-              ESP_LOGW("music", "art fetch failed");
-            }
+            // Album art: apply only the answer to the latest request (music_ui.h).
+            music_ui::poll_art();
           }
           if (async_http::has_ready()) {
             int code = 0;
@@ -412,9 +410,10 @@ interval:
             if (async_http::take_ready(async_http::Slot::RAIL_TRAIN, code, body)) {
               id(rail_apply_train).execute(code, body);
             }
-            if (async_http::take_ready(async_http::Slot::MUSIC_BROWSE, code, body)) {
-              id(br_apply).execute(code, body);
-            }
+            if (async_http::take_ready(async_http::Slot::MUSIC_BROWSE, code, body)) music_ui::on_browse(code, body);
+            if (async_http::take_ready(async_http::Slot::MUSIC_NOW, code, body)) music_ui::on_now(code, body);
+            if (async_http::take_ready(async_http::Slot::MUSIC_PLAYERS, code, body)) music_ui::on_players(code, body);
+            if (async_http::take_ready(async_http::Slot::MUSIC_CMD, code, body)) music_ui::on_cmd(code, body);
             if (async_http::take_ready(async_http::Slot::TODAY, code, body)) {
               const bool visible = lv_tileview_get_tile_active(id(main_tileview)) == id(tile_today) &&
                                    !id(panel_screen_off) && !id(nightstand_open);
@@ -496,7 +495,8 @@ script:
             - script.execute: cam_start
           else:
             - script.execute: cam_stop
-      - script.execute: refresh_album_art
+      # Music: first library load, now-playing refresh and artwork for the picked speaker.
+      - lambda: 'music_ui::on_page_change();'
       - if:
           condition:
             lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_transit);'
@@ -507,12 +507,6 @@ script:
             lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_homelab);'
           then:
             - script.execute: pve_load
-      # Load the library browser the first time the Music page is shown.
-      - if:
-          condition:
-            lambda: 'return lv_tileview_get_tile_active(id(main_tileview)) == id(tile_music) && !id(br_loaded);'
-          then:
-            - script.execute: br_load
 
 # Placeholder for the radar, camera and album-art widgets until their first picture arrives. The pictures
 # themselves are downloaded and decoded off the UI loop by async_image.h (Core 0) and swapped in by the 16 ms poll.
@@ -529,7 +523,6 @@ packages:
   homelab: !include packages/homelab.yaml
   home_entities: !include packages/home_entities.yaml
   music_entities: !include packages/music_entities.yaml
-  music_browser: !include packages/music_browser.yaml
   rail_board: !include packages/rail_board.yaml
   today: !include packages/today.yaml
   camera_live: !include packages/camera_live.yaml
