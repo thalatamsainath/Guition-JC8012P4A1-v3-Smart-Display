@@ -86,6 +86,10 @@ stub_scripts = """  - id: open_nightstand_manual
     then: []
   - id: close_conn_info
     then: []
+  - id: assist_btn_tap
+    then: []
+  - id: assist_dismiss
+    then: []
   - id: open_timer
     then: []
   - id: close_timer

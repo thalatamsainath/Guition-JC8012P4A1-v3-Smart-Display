@@ -80,16 +80,45 @@ script:
           clock_tools::set_overlay_open(false);
 
   - id: timer_ring_chime
+    mode: restart
     then:
+      - if:
+          condition:
+            and:
+              - not:
+                  voice_assistant.is_running:
+              - lambda: 'return clock_tools::is_ringing();'
+          then:
+            - script.stop: mww_maybe_start
+            - micro_wake_word.stop:
+            - wait_until:
+                timeout: 2s
+                condition:
+                  lambda: 'return id(panel_microphone).is_stopped();'
+            - if:
+                condition:
+                  and:
+                    - not:
+                        voice_assistant.is_running:
+                    - lambda: 'return clock_tools::is_ringing() && id(panel_microphone).is_stopped();'
+                then:
+                  - media_player.speaker.play_on_device_media_file:
+                      id: panel_media_player
+                      media_file: timer_done_sound
+                      announcement: true
+
+  - id: timer_on_ring_end
+    then:
+      - script.stop: timer_ring_chime
       - if:
           condition:
             not:
               voice_assistant.is_running:
           then:
-            - media_player.speaker.play_on_device_media_file:
+            - media_player.stop:
                 id: panel_media_player
-                media_file: timer_done_sound
                 announcement: true
+      - script.execute: mww_maybe_start
 
   - id: timer_on_ring_start
     then:
@@ -106,27 +135,13 @@ script:
   - id: timer_dismiss
     then:
       - lambda: 'clock_tools::dismiss_ring();'
-      - if:
-          condition:
-            not:
-              voice_assistant.is_running:
-          then:
-            - media_player.stop:
-                id: panel_media_player
-                announcement: true
+      - script.execute: timer_on_ring_end
       - script.execute: timer_publish_sensors
 
   - id: timer_snooze_1m
     then:
       - lambda: 'clock_tools::snooze_ring(60, id(timer_open));'
-      - if:
-          condition:
-            not:
-              voice_assistant.is_running:
-          then:
-            - media_player.stop:
-                id: panel_media_player
-                announcement: true
+      - script.execute: timer_on_ring_end
 
   - id: timer_start_local
     parameters:

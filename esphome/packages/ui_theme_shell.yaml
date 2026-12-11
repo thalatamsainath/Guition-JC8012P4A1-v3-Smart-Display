@@ -584,27 +584,7 @@ lvgl:
             bg_color: ${ui_pressed}
             bg_opa: COVER
           on_short_click:
-            - if:
-                condition:
-                  switch.is_on: mic_mute_switch
-                then:
-                  - lvgl.obj.update:
-                      id: assist_pill
-                      hidden: false
-                      border_color: ${ui_error}
-                  - lvgl.label.update:
-                      id: assist_pill_status
-                      text: "Microphone muted"
-                      text_color: ${ui_error}
-                  - lvgl.label.update:
-                      id: assist_pill_text
-                      text: "Hold the mic button to unmute"
-                  - script.execute:
-                      id: hide_assist_pill
-                      delay_ms: 2500
-                else:
-                  - micro_wake_word.stop:
-                  - voice_assistant.start:
+            - script.execute: assist_btn_tap
           on_long_press:
             - switch.toggle: mic_mute_switch
           widgets:
@@ -615,39 +595,86 @@ lvgl:
                 text_color: ${ui_accent_ink}
                 align: CENTER
 
-      # Compact Assist status card under the Assist button: state, then what was heard / the reply.
+      # Compact Assist status card under the Assist button: tap card or close button to cancel/dismiss.
       - obj:
           id: assist_pill
           styles: style_material_dialog
           align: TOP_RIGHT
           x: -36
           y: 80
-          width: 440
-          height: 76
+          width: 520
+          height: SIZE_CONTENT
+          min_height: 66
           radius: 24
           border_width: 2
           border_color: ${ui_peach}
           hidden: true
-          pad_left: 22
-          pad_right: 22
+          clickable: true
+          pad_top: 14
+          pad_bottom: 14
+          pad_left: 20
+          pad_right: 14
           scrollable: false
+          on_click:
+            - script.execute: assist_dismiss
           layout:
             type: FLEX
-            flex_flow: COLUMN
-            flex_align_main: CENTER
-            pad_row: 4
+            flex_flow: ROW
+            flex_align_main: START
+            flex_align_cross: CENTER
+            flex_align_track: CENTER
+            pad_column: 12
           widgets:
-            - label:
-                id: assist_pill_status
-                text: "Listening..."
-                text_font: font_caption
-                text_color: ${ui_accent_ink}
-            - label:
-                id: assist_pill_text
-                text: ""
-                text_font: font_md
-                long_mode: DOT
-                width: 396
+            - obj:
+                id: assist_pill_body
+                flex_grow: 1
+                height: SIZE_CONTENT
+                max_height: 320
+                pad_all: 0
+                border_width: 0
+                bg_opa: TRANSP
+                clickable: false
+                scrollable: true
+                scroll_dir: VER
+                scrollbar_mode: AUTO
+                layout:
+                  type: FLEX
+                  flex_flow: COLUMN
+                  flex_align_main: CENTER
+                  flex_align_cross: START
+                  pad_row: 4
+                widgets:
+                  - label:
+                      id: assist_pill_status
+                      text: "Listening..."
+                      text_font: font_sm
+                      text_color: ${ui_accent_ink}
+                      width: 100%
+                      long_mode: DOT
+                  - label:
+                      id: assist_pill_text
+                      text: ""
+                      text_font: font_md
+                      long_mode: WRAP
+                      width: 100%
+                      hidden: true
+            - button:
+                id: assist_pill_close
+                width: 38
+                height: 38
+                radius: 19
+                bg_color: ${ui_inset}
+                bg_opa: COVER
+                pressed:
+                  bg_color: "${ui_pressed}"
+                on_click:
+                  - script.execute: assist_dismiss
+                widgets:
+                  - label:
+                      text: "\uE5CD"
+                      text_font: font_material_icons
+                      text_color: "${ui_muted}"
+                      align: CENTER
 
       # Floating countdown / stopwatch pill shown below the top bar while active and overlay is closed.
       - button:
