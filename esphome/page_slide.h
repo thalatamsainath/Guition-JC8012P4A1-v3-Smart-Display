@@ -66,6 +66,7 @@ constexpr float DRAG_CANCEL_VEL_PX_S = -350.0f;
 constexpr float OVERSCROLL_COEFF = 0.45f;
 constexpr float OVERSCROLL_MAX_PX = 200.0f;
 constexpr uint32_t OVERSCROLL_STRIP_PX = 208;  // >= OVERSCROLL_MAX_PX, multiple of 16
+constexpr int64_t DRAG_STUCK_TIMEOUT_US = 2500000;  // auto-release if touch stays frozen mid-drag
 
 enum class TaskMode : uint8_t {
   IDLE = 0,
@@ -128,6 +129,7 @@ struct RuntimeState {
   lv_point_t drag_start_pt{0, 0};
   int32_t drag_prev_x{0};
   int64_t drag_prev_us{0};
+  int64_t drag_last_move_us{0};
   float drag_vel_px_s{0.0f};
   uint32_t drag_last_off{0};
   int drag_cur_idx{0};
@@ -281,12 +283,17 @@ inline void composite_offset(RuntimeState &st, uint32_t off) {
 // Run a 60.0 Hz cubic ease-out animation from start_off -> end_off over duration_us on Core 0.
 inline bool run_ease_anim(RuntimeState &st, uint32_t start_off, uint32_t end_off, int64_t duration_us,
                           uint32_t &frames_out, int64_t &blit_sum_us_out, int64_t &total_us_out) {
-  const int64_t t0 = esp_timer_get_time();
+  const bool use_vsync = lvgl_rotation::has_frame_sync();
+  int64_t t0 = esp_timer_get_time();
   uint32_t frames = 0;
   int64_t blit_sum_us = 0;
   uint32_t last_off = start_off;
 
   if (start_off == end_off) {
+    if (use_vsync) {
+      lvgl_rotation::wait_frame_sync(25);
+      if (st.cancel.load(std::memory_order_acquire)) return true;
+    }
     const int64_t b0 = esp_timer_get_time();
     composite_offset(st, end_off);
     blit_sum_us += (esp_timer_get_time() - b0);
@@ -301,6 +308,17 @@ inline bool run_ease_anim(RuntimeState &st, uint32_t start_off, uint32_t end_off
   for (;;) {
     if (st.cancel.load(std::memory_order_acquire)) {
       return true;
+    }
+
+    bool synced = false;
+    if (use_vsync) {
+      synced = lvgl_rotation::wait_frame_sync(25);
+      if (st.cancel.load(std::memory_order_acquire)) {
+        return true;
+      }
+      if (frames == 0) {
+        t0 = esp_timer_get_time();
+      }
     }
 
     // Advance by +FRAME_PERIOD_US so frame 1 immediately shows motion instead of re-blitting start_off.
@@ -328,21 +346,27 @@ inline bool run_ease_anim(RuntimeState &st, uint32_t start_off, uint32_t end_off
       break;
     }
 
-    // Pace strictly to 60.0 Hz (16.667 ms per frame).
-    const int64_t target_next = t0 + static_cast<int64_t>(frames) * FRAME_PERIOD_US;
-    int64_t rem_us = target_next - esp_timer_get_time();
-    if (rem_us >= 1500) {
-      vTaskDelay(pdMS_TO_TICKS(static_cast<uint32_t>((rem_us - 500) / 1000)));
-      rem_us = target_next - esp_timer_get_time();
-    }
-    if (rem_us > 0 && rem_us < 2000) {
-      esp_rom_delay_us(static_cast<uint32_t>(rem_us));
-    } else if (rem_us <= 0) {
-      taskYIELD();
+    if (!synced) {
+      // Fallback timer pacing (~60.0 Hz) if VSYNC callback isn't available or timed out.
+      const int64_t target_next = t0 + static_cast<int64_t>(frames) * FRAME_PERIOD_US;
+      int64_t rem_us = target_next - esp_timer_get_time();
+      if (rem_us >= 1500) {
+        vTaskDelay(pdMS_TO_TICKS(static_cast<uint32_t>((rem_us - 500) / 1000)));
+        rem_us = target_next - esp_timer_get_time();
+      }
+      if (rem_us > 0 && rem_us < 2000) {
+        esp_rom_delay_us(static_cast<uint32_t>(rem_us));
+      } else if (rem_us <= 0) {
+        taskYIELD();
+      }
     }
   }
 
   if (last_off != end_off) {
+    if (use_vsync) {
+      lvgl_rotation::wait_frame_sync(25);
+      if (st.cancel.load(std::memory_order_acquire)) return true;
+    }
     const int64_t b0 = esp_timer_get_time();
     composite_offset(st, end_off);
     blit_sum_us += (esp_timer_get_time() - b0);
@@ -395,8 +419,16 @@ inline void slide_task_fn(void * /*arg*/) {
           cancelled = true;
           break;
         }
-        const uint32_t cur_target = st.drag_target_off.load(std::memory_order_acquire);
+        uint32_t cur_target = st.drag_target_off.load(std::memory_order_acquire);
         if (cur_target != last_off) {
+          if (lvgl_rotation::has_frame_sync()) {
+            lvgl_rotation::wait_frame_sync(25);
+            if (st.cancel.load(std::memory_order_acquire)) {
+              cancelled = true;
+              break;
+            }
+            cur_target = st.drag_target_off.load(std::memory_order_acquire);
+          }
           const int64_t b0 = esp_timer_get_time();
           composite_offset(st, cur_target);
           drag_blit_us += (esp_timer_get_time() - b0);
@@ -592,6 +624,7 @@ inline void begin_interactive_drag(RuntimeState &st, lv_indev_t *indev, int cur_
   st.drag_target_off.store(initial_off, std::memory_order_release);
   st.drag_release_pending.store(false, std::memory_order_release);
   st.drag_committed.store(false, std::memory_order_release);
+  st.drag_last_move_us = esp_timer_get_time();
   st.dragging = true;
   launch_slide(st, TaskMode::DRAG);
 }
@@ -702,8 +735,14 @@ inline void poll_timer_cb(lv_timer_t * /*timer*/) {
                                : static_cast<uint32_t>(std::max<int32_t>(0, std::min<int32_t>(st.fb_h, raw_off)));
       if (off != st.drag_last_off) {
         st.drag_last_off = off;
+        st.drag_last_move_us = now_us;
         st.drag_target_off.store(off, std::memory_order_release);
         xTaskNotifyGive(st.task);
+      } else if (now_us - st.drag_last_move_us >= DRAG_STUCK_TIMEOUT_US) {
+        ESP_LOGW(TAG, "Drag stuck with no movement for 2.5 s; auto-releasing");
+        st.drag_eligible = false;
+        st.drag_decided = true;
+        finish_interactive_drag(st);
       }
       return;
     }
@@ -949,8 +988,9 @@ inline void install(lv_obj_t *tv, std::initializer_list<lv_obj_t *> tiles, std::
   lv_timer_create(detail::poll_timer_cb, 16, nullptr);
 
   st.installed = true;
-  ESP_LOGI(detail::TAG, "60 fps snapshot slide + 1:1 drag installed (%s, 2x%.1f MB PSRAM)",
-           st.dma_ready ? "DMA2D M2M 128B" : "CPU memcpy", st.fb_bytes / (1024.0f * 1024.0f));
+  ESP_LOGI(detail::TAG, "60 fps snapshot slide + 1:1 drag installed (%s, %s, 2x%.1f MB PSRAM)",
+           st.dma_ready ? "DMA2D M2M 128B" : "CPU memcpy",
+           lvgl_rotation::has_frame_sync() ? "VSYNC" : "timer", st.fb_bytes / (1024.0f * 1024.0f));
 }
 
 inline std::string last_stats() {

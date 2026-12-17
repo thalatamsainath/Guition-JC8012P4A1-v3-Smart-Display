@@ -30,6 +30,7 @@
 
 #include "driver/ppa.h"
 #include "esp_cache.h"
+#include "esp_heap_caps.h"
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_memory_utils.h"  // esp_ptr_internal(), used by the "Draw Buffer" diagnostic sensor
 #include "esphome/components/lvgl/lvgl_esphome.h"
@@ -54,6 +55,7 @@ EXPOSE_ESPHOME_MEMBER(WidthTag, LvglComponent, uint16_t, width_);
 EXPOSE_ESPHOME_MEMBER(HeightTag, LvglComponent, uint16_t, height_);
 EXPOSE_ESPHOME_MEMBER(BigEndianTag, LvglComponent, bool, big_endian_);
 EXPOSE_ESPHOME_MEMBER(MipiHandleTag, MipiDsi, esp_lcd_panel_handle_t, handle_);
+EXPOSE_ESPHOME_MEMBER(MipiIoLockTag, MipiDsi, SemaphoreHandle_t, io_lock_);
 
 namespace detail {
 
@@ -66,11 +68,19 @@ constexpr size_t PPA_OUT_ALIGN = 64;
 #endif
 constexpr uint32_t PPA_TIMEOUT_MS = 25;
 
+// Internal-RAM context required by CONFIG_LCD_DSI_ISR_CACHE_SAFE for MIPI-DSI ISR callbacks.
+struct DsiSyncCtx {
+  SemaphoreHandle_t io_lock{nullptr};
+  SemaphoreHandle_t frame_sem{nullptr};
+  volatile bool want_frame{false};
+};
+
 struct RuntimeState {
   LvglComponent *lv{nullptr};
   ppa_client_handle_t ppa{nullptr};
   SemaphoreHandle_t ppa_done_sem{nullptr};
   SemaphoreHandle_t fb_lock{nullptr};
+  DsiSyncCtx *dsi_sync{nullptr};
   uint16_t *dpi_fb{nullptr};
   uint16_t *render_fb{nullptr};  // defaults to dpi_fb; redirected to an offscreen PSRAM snapshot during page slides
   uint32_t dpi_w{0};
@@ -100,6 +110,29 @@ inline bool IRAM_ATTR ppa_done_cb(ppa_client_handle_t /*client*/, ppa_event_data
   auto *sem = static_cast<SemaphoreHandle_t>(user_data);
   BaseType_t woken = pdFALSE;
   xSemaphoreGiveFromISR(sem, &woken);
+  return woken == pdTRUE;
+}
+
+inline bool IRAM_ATTR dsi_color_trans_done_cb(esp_lcd_panel_handle_t /*panel*/,
+                                              esp_lcd_dpi_panel_event_data_t * /*edata*/, void *user_data) {
+  auto *ctx = static_cast<DsiSyncCtx *>(user_data);
+  if (ctx == nullptr || ctx->io_lock == nullptr) {
+    return false;
+  }
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(ctx->io_lock, &woken);
+  return woken == pdTRUE;
+}
+
+inline bool IRAM_ATTR dsi_frame_complete_cb(esp_lcd_panel_handle_t /*panel*/,
+                                            esp_lcd_dpi_panel_event_data_t * /*edata*/, void *user_data) {
+  auto *ctx = static_cast<DsiSyncCtx *>(user_data);
+  if (ctx == nullptr || !__atomic_load_n(&ctx->want_frame, __ATOMIC_ACQUIRE)) {
+    return false;
+  }
+  __atomic_store_n(&ctx->want_frame, false, __ATOMIC_RELEASE);
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(ctx->frame_sem, &woken);
   return woken == pdTRUE;
 }
 
@@ -329,6 +362,25 @@ inline void install(LvglComponent *lv) {
         st.dpi_fb_bytes = bytes;
       }
     }
+    if (handle != nullptr && st.dsi_sync == nullptr) {
+      SemaphoreHandle_t io_lock = mipi->*member(MipiIoLockTag{});
+      auto *ctx = static_cast<detail::DsiSyncCtx *>(
+          heap_caps_calloc(1, sizeof(detail::DsiSyncCtx), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+      if (ctx != nullptr) {
+        ctx->io_lock = io_lock;
+        ctx->frame_sem = xSemaphoreCreateBinary();
+        esp_lcd_dpi_panel_event_callbacks_t dsi_cbs{};
+        dsi_cbs.on_color_trans_done = detail::dsi_color_trans_done_cb;
+        dsi_cbs.on_frame_buf_complete = detail::dsi_frame_complete_cb;
+        if (ctx->io_lock != nullptr && ctx->frame_sem != nullptr &&
+            esp_lcd_dpi_panel_register_event_callbacks(handle, &dsi_cbs, ctx) == ESP_OK) {
+          st.dsi_sync = ctx;
+        } else {
+          if (ctx->frame_sem != nullptr) vSemaphoreDelete(ctx->frame_sem);
+          heap_caps_free(ctx);
+        }
+      }
+    }
   }
 
   auto &client = lv->*member(PpaClientTag{});
@@ -354,8 +406,25 @@ inline void install(LvglComponent *lv) {
   if (lv_display_t *disp = lv->get_disp()) {
     lv_display_set_flush_cb(disp, detail::flush_cb);
   }
-  ESP_LOGI(detail::TAG, "Rotation: %s, framebuffer %s", st.ppa_ready ? "PPA with CPU fallback" : "CPU",
-           st.dpi_fb != nullptr ? "direct" : "via display driver");
+  ESP_LOGI(detail::TAG, "Rotation: %s, framebuffer %s, frame sync %s", st.ppa_ready ? "PPA with CPU fallback" : "CPU",
+           st.dpi_fb != nullptr ? "direct" : "via display driver",
+           st.dsi_sync != nullptr ? "on_frame_buf_complete" : "timer");
+}
+
+inline bool has_frame_sync() { return detail::state().dsi_sync != nullptr; }
+
+// Wait until the display finishes scanning out the active frame so full-screen DMA2D blits start in VBLANK.
+inline bool wait_frame_sync(uint32_t timeout_ms = 25) {
+  auto *ctx = detail::state().dsi_sync;
+  if (ctx == nullptr || ctx->frame_sem == nullptr) return false;
+  __atomic_store_n(&ctx->want_frame, false, __ATOMIC_RELEASE);
+  xSemaphoreTake(ctx->frame_sem, 0);
+  __atomic_store_n(&ctx->want_frame, true, __ATOMIC_RELEASE);
+  if (xSemaphoreTake(ctx->frame_sem, pdMS_TO_TICKS(timeout_ms)) == pdTRUE) {
+    return true;
+  }
+  __atomic_store_n(&ctx->want_frame, false, __ATOMIC_RELEASE);
+  return false;
 }
 
 // Redirect LVGL flush output to an offscreen 800x1280 PSRAM buffer (or pass nullptr to restore live dpi_fb).
