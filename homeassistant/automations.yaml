@@ -2,12 +2,13 @@
 
 automation:
   - alias: "Guition Hub - Doorbell Chime"
-    description: "Play a subtle chime on the panel's onboard ES8311 speaker when Scrypted detects a doorbell press or person"
+    description: "Play a subtle chime on the panel's onboard ES8311 speaker when the Scrypted doorbell rings"
     mode: restart
     triggers:
       - trigger: state
-        # Replace with your Scrypted person/doorbell binary_sensor in Home Assistant
-        entity_id: binary_sensor.front_door_person_detected
+        # Scrypted's doorbell "Binary state": on for ~15 s per ring. from: "off" skips restores after a restart.
+        entity_id: binary_sensor.front_door_binary_state
+        from: "off"
         to: "on"
     actions:
       - action: media_player.play_media

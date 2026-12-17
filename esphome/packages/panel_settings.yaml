@@ -317,7 +317,8 @@ interval:
             id(apply_theme).execute();  // "Dark theme at night" follows the window
           }
 
-          const bool blocking_modal = id(settings_open) || id(conn_info_open) || id(light_ctrl_open) || id(rad_ctrl_open) || id(timer_open) || clock_tools::is_ringing() || id(nightstand_manual);
+          const bool blocking_modal = id(settings_open) || id(conn_info_open) || id(light_ctrl_open) || id(rad_ctrl_open) || id(timer_open) || clock_tools::is_ringing() || id(nightstand_manual) ||
+                                    id(doorbell_active);
           const uint32_t idle_ms = now_ms - id(panel_last_touch_ms);
 
           // Return to the first page (Today) after the chosen idle time (once per idle period).

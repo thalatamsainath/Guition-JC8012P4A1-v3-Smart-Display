@@ -1,0 +1,214 @@
+# Doorbell pop-up: a ring wakes the screen, opens the Cameras page live on the doorbell camera with a banner,
+# and, if nobody touches the panel, goes back to the page (and dim / off / Nightstand state) it came from.
+#
+# Trigger: ${doorbell_entity} (Scrypted's "Binary state" for the doorbell) turns on for ~15 s per ring and comes
+# back as off after a Home Assistant restart, so only an off -> on change counts. The banner reuses the live view
+# in page_5_scrypted.yaml (cam_doorbell_banner) and the camera logic in camera_live.yaml.
+# Home Assistant can also open it for other events (e.g. person detection) with the show_camera action.
+
+globals:
+  - id: doorbell_active
+    type: bool
+    initial_value: 'false'
+  - id: doorbell_start_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: doorbell_until_ms
+    type: uint32_t
+    initial_value: '0'
+  # Where to go back to when the pop-up times out untouched.
+  - id: doorbell_prev_page
+    type: int
+    initial_value: '0'
+  - id: doorbell_prev_touch_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: doorbell_prev_nightstand_manual
+    type: bool
+    initial_value: 'false'
+
+api:
+  actions:
+    # Open the pop-up from a Home Assistant automation, e.g. camera "front_door", seconds 60, title "Person at the door".
+    - action: show_camera
+      variables:
+        camera: string
+        seconds: int
+        title: string
+      then:
+        - script.execute:
+            id: doorbell_show
+            camera: !lambda 'return camera.empty() ? std::string("${doorbell_camera}") : camera;'
+            seconds: !lambda 'return seconds;'
+            title: !lambda 'return title.empty() ? std::string("Front door") : title;'
+            forced: true
+
+binary_sensor:
+  - platform: homeassistant
+    id: ha_doorbell
+    entity_id: ${doorbell_entity}
+    # Needed so the first state seeds `last`; a panel that boots or reconnects mid-ring does not pop up.
+    trigger_on_initial_state: true
+    on_state:
+      - lambda: |-
+          static int last = -1;  // -1: no state seen yet
+          const int cur = x ? 1 : 0;
+          const bool ring = last == 0 && cur == 1;
+          last = cur;
+          if (ring) {
+            ESP_LOGI("doorbell", "Doorbell rang");
+            id(doorbell_show).execute(std::string("${doorbell_camera}"),
+                                      static_cast<int>(id(doorbell_popup_seconds).state),
+                                      std::string("Someone's at the door"), false);
+          }
+
+switch:
+  - platform: template
+    id: doorbell_popup_switch
+    name: "Doorbell Pop-up"
+    icon: mdi:doorbell-video
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+number:
+  - platform: template
+    id: doorbell_popup_seconds
+    name: "Doorbell Pop-up Time"
+    icon: mdi:timer-outline
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 15
+    max_value: 300
+    step: 15
+    initial_value: 60
+    optimistic: true
+    restore_value: true
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(doorbell_active)) return;
+          const uint32_t now = millis();
+          // Grace period: the page slide to Cameras takes ~320 ms to settle.
+          const bool settled = now - id(doorbell_start_ms) >= 2000U;
+          const bool on_cameras = lv_tileview_get_tile_active(id(main_tileview)) == id(tile_cameras);
+          if (settled && !on_cameras) {
+            // The user swiped or tapped away: they are in charge now.
+            id(doorbell_end).execute(false);
+          } else if (static_cast<int32_t>(now - id(doorbell_until_ms)) >= 0) {
+            id(doorbell_end).execute(true);
+          }
+
+script:
+  - id: doorbell_show
+    parameters:
+      camera: string
+      seconds: int
+      title: string
+      forced: bool  # show_camera from Home Assistant opens it even with the pop-up switch off
+    then:
+      - lambda: |-
+          if (!forced && !id(doorbell_popup_switch).state) {
+            ESP_LOGI("doorbell", "Pop-up is switched off");
+            return;
+          }
+          // Never cover a screen clean (touch is locked for it) or an update in progress.
+          if (!lv_obj_is_hidden(id(clean_scrim)) || !lv_obj_is_hidden(id(ota_scrim))) {
+            ESP_LOGI("doorbell", "Pop-up skipped: clean mode or OTA update on screen");
+            return;
+          }
+          const uint32_t secs = static_cast<uint32_t>(std::max(5, std::min(600, seconds)));
+          const std::string cam = camera.empty() ? std::string("${doorbell_camera}") : camera;
+          const bool was_active = id(doorbell_active);
+
+          if (!was_active) {
+            // First ring of this visit: remember where to go back to.
+            const lv_obj_t *active = lv_tileview_get_tile_active(id(main_tileview));
+            const lv_obj_t *tiles[] = {id(tile_today), id(tile_home), id(tile_homelab),
+                                       id(tile_music), id(tile_transit), id(tile_cameras)};
+            int prev = 0;
+            for (int i = 0; i < 6; i++) {
+              if (tiles[i] == active) prev = i;
+            }
+            id(doorbell_prev_page) = prev;
+            id(doorbell_prev_touch_ms) = id(panel_last_touch_ms);
+            id(doorbell_prev_nightstand_manual) = id(nightstand_manual);
+          }
+
+          // Close overlays so the camera page is what shows. A ringing timer keeps chiming; only its card closes.
+          id(close_settings).execute();
+          id(close_conn_info).execute();
+          id(close_light_ctrl).execute();
+          id(close_rad_ctrl).execute();
+          id(close_timer).execute();
+          music_ui::close_picker();
+
+          // Wake a dimmed / off / Nightstand screen (this also resets the idle timer).
+          if (id(panel_dimmed) || id(nightstand_open) || id(panel_screen_off)) {
+            id(panel_restore_brightness).execute();
+          }
+
+          // Pick the camera and go live.
+          int idx = -1;
+          for (int i = 0; i < id(cam_count); i++) {
+            if (id(cam_names)[i] == cam) idx = i;
+          }
+          if (idx < 0 && !id(cam_list_loaded)) {
+            // Camera list not fetched yet: show the requested camera on its own until it arrives.
+            id(cam_names)[0] = cam;
+            id(cam_titles)[0] = cam == "front_door" ? std::string("Front door") : cam;
+            id(cam_count) = 1;
+            idx = 0;
+          }
+          if (idx < 0) idx = 0;
+          id(cam_index) = idx;
+          id(cam_live) = true;
+          id(cam_frames_prev) = 0;
+
+          lv_label_set_text(id(cam_doorbell_lbl), title.c_str());
+          lv_obj_set_hidden(id(cam_doorbell_banner), false);
+
+          const uint32_t now = millis();
+          id(doorbell_active) = true;
+          if (!was_active) {
+            id(doorbell_start_ms) = now;
+          }
+          id(doorbell_until_ms) = now + secs * 1000U;
+          ESP_LOGI("doorbell", "Showing camera %s for %u s", cam.c_str(), static_cast<unsigned>(secs));
+
+          if (lv_tileview_get_tile_active(id(main_tileview)) == id(tile_cameras)) {
+            // Stop any delayed refresh_visible_media queued by panel_restore_brightness so cam_start runs once.
+            id(refresh_visible_media).stop();
+            if (!id(cam_list_loaded)) id(cam_load_list).execute();
+            id(cam_start).execute();
+          } else {
+            page_slide::go_to(5);  // the page change starts the live view (refresh_visible_media)
+          }
+
+  # timed_out: the pop-up ran its course; go back unless the panel was touched since it opened.
+  - id: doorbell_end
+    parameters:
+      timed_out: bool
+    then:
+      - lambda: |-
+          if (!id(doorbell_active)) return;
+          id(doorbell_active) = false;
+          lv_obj_set_hidden(id(cam_doorbell_banner), true);
+          const bool touched = static_cast<int32_t>(id(panel_last_touch_ms) - id(doorbell_start_ms)) > 0;
+          if (!timed_out || touched) {
+            id(doorbell_prev_nightstand_manual) = false;
+            ESP_LOGI("doorbell", "Pop-up closed (%s)", timed_out ? "panel was used" : "page changed");
+            return;
+          }
+          ESP_LOGI("doorbell", "Pop-up timed out; back to page %d", id(doorbell_prev_page));
+          // Pretend the visit never happened: the idle timers carry on, so a panel that was dimmed, off or on
+          // Nightstand goes back to that on the next idle check.
+          const bool restore_ns_manual = id(doorbell_prev_nightstand_manual);
+          id(doorbell_prev_nightstand_manual) = false;
+          id(panel_last_touch_ms) = id(doorbell_prev_touch_ms);
+          if (restore_ns_manual) {
+            id(open_nightstand_manual).execute();
+          }
+          if (id(doorbell_prev_page) != 5) page_slide::go_to(id(doorbell_prev_page));

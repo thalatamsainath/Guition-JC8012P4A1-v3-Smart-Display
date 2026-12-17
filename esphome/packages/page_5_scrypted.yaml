@@ -79,6 +79,41 @@ widgets:
                         id: cam_badge_l
                         text: "Connecting"
                         text_font: font_caption
+              # Doorbell pop-up banner (doorbell_popup.yaml)
+              - obj:
+                  id: cam_doorbell_banner
+                  align: TOP_RIGHT
+                  x: -16
+                  y: 16
+                  width: SIZE_CONTENT
+                  height: 40
+                  radius: 20
+                  bg_color: ${ui_peach}
+                  bg_opa: COVER
+                  border_width: 0
+                  pad_left: 12
+                  pad_right: 16
+                  hidden: true
+                  clickable: false
+                  scrollable: false
+                  layout:
+                    type: FLEX
+                    flex_flow: ROW
+                    flex_align_cross: CENTER
+                    flex_align_track: CENTER
+                    pad_column: 8
+                  widgets:
+                    - label:
+                        text: "\uE7F4"
+                        text_font: font_material_icons
+                        text_color: ${ui_ink}
+                    - label:
+                        id: cam_doorbell_lbl
+                        text: "Someone's at the door"
+                        text_font: font_caption
+                        text_color: ${ui_ink}
+                        long_mode: DOT
+                        max_width: 250
               # Time of the frame on screen
               - obj:
                   id: cam_time_pill

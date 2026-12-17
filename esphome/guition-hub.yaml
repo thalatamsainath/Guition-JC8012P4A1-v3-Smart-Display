@@ -27,6 +27,10 @@ substitutions:
 
   # Status chips and room presence
   front_door_entity: "binary_sensor.front_door_contact"
+  # Doorbell pop-up (packages/doorbell_popup.yaml): Scrypted's doorbell "Binary state" (on for ~15 s per ring)
+  # and the companion camera name to show.
+  doorbell_entity: "binary_sensor.front_door_binary_state"
+  doorbell_camera: "front_door"
   voc_entity: "sensor.living_room_voc"
   pm25_entity: "sensor.living_room_pm25"
   vacuum_entity: "vacuum.robot_vacuum"
@@ -530,6 +534,7 @@ packages:
   rail_board: !include packages/rail_board.yaml
   today: !include packages/today.yaml
   camera_live: !include packages/camera_live.yaml
+  doorbell_popup: !include packages/doorbell_popup.yaml
   panel_settings: !include packages/panel_settings.yaml
   network_settings: !include packages/network_settings.yaml
   thread_settings: !include packages/thread_settings.yaml
