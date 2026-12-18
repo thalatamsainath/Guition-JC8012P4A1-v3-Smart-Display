@@ -43,10 +43,21 @@ after the hosts in the companion's `proxmox_hosts` (`pve1`, `pve2`, `pve3` in th
 Copy it to `packages/guition_energy.yaml`, change the two source IDs, then reload template entities (Developer
 tools → YAML).
 
-## 4. Doorbell chime (optional)
+## 4. Doorbell pop-up and chime (optional)
 
-[`homeassistant/automations.yaml`](../homeassistant/automations.yaml) plays a chime on the panel's speaker when a
-camera sees a person or the doorbell rings. Set your own trigger entity and put a `chime.mp3` in `config/www/`.
+**Pop-up.** Set `doorbell_entity` in `esphome/guition-hub.yaml` to your doorbell's binary sensor (with Scrypted
+that's the doorbell's "Binary state" sensor, on for about 15 s per ring) and `doorbell_camera` to the companion
+camera to show. A ring wakes the screen, closes any pop-up or the Nightstand, and opens the Cameras page live on
+that camera. Left untouched, the panel goes back to the page and dim / off / Nightstand state it was in; a touch
+keeps the camera open. Only an off → on change counts, so restarts and reconnects don't pop it up.
+
+Two settings show up on the panel's device in Home Assistant: **Doorbell Pop-up** (on/off) and **Doorbell Pop-up
+Time** (15–300 s, default 60). To open the camera for other events, such as person detection, call the
+`esphome.guition_homelab_hub_show_camera` action with `camera`, `seconds` and `title` (empty values use the
+doorbell camera, and "Front door").
+
+**Chime.** [`homeassistant/automations.yaml`](../homeassistant/automations.yaml) plays a chime on the panel's
+speaker when the doorbell rings. Set your own trigger entity and put a `chime.mp3` in `config/www/`.
 
 ## 5. Voice stopwatch (optional)
 

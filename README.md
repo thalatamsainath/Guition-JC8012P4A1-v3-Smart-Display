@@ -42,6 +42,9 @@ And around them:
 - **Voice Assist** with on-device wake word (`micro_wake_word`) through the onboard ES8311 mic and speaker.
 - **Timer and stopwatch** from the top bar or by voice (Assist timers, plus an optional stopwatch intent, see
   [docs/home-assistant.md](docs/home-assistant.md#5-voice-stopwatch-optional)).
+- **Doorbell pop-up**: a ring wakes the screen and opens the live front-door camera, then goes back to where it
+  was if nobody touches it. Home Assistant can open it for other events too (see
+  [docs/home-assistant.md](docs/home-assistant.md#4-doorbell-pop-up-and-chime-optional)).
 - **Nightstand mode**: a split-flap flip clock with weather, shown at night or by tapping the top-bar clock.
 - **Onboard camera** as an RTSP stream (MIPI-CSI + hardware H.264), off until you switch it on.
 - **Thread router / border router** on the onboard ESP32-C6 (*experimental, opt-in*, see [docs/thread.md](docs/thread.md)).

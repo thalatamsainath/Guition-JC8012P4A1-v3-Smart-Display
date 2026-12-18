@@ -41,11 +41,13 @@ panel uses:
 - **Rooms** (`temp_N_entity`, `hum_N_entity`, `rad_N_entity`): temperature and humidity sensors and each room's
   radiator `climate` entity. `temp_1` also drives the top bar and the Nightstand clock.
 - **Status chips**: front door contact, air quality (VOC / PM2.5), presence, bed occupancy, weather.
+- **Doorbell** (`doorbell_entity`, `doorbell_camera`): the doorbell sensor and the camera its pop-up shows.
 - **Tiles** (`light_N_name`, `light_N_entity`): 1–7 are dimmable lights (long-press for the light pop-up), 8–9
   switches, 10 a script.
 - **Heating and energy**: thermostat, rack and NAS plugs, the template sensors from
   [home-assistant.md](home-assistant.md).
-- **Speakers** (`music_speaker_N_*`): the Music Assistant `media_player` entities you want to switch between.
+- **Music** (`music_default_player`): the Music Assistant speaker to start on, as `entity_id|Name`. The Music
+  page's picker lists every Music Assistant speaker, so you don't list them here.
 
 An entity that doesn't exist just shows as unavailable, so you can start with a few and fill in the rest later.
 To change the *number* of rooms or tiles, or their labels and icons, see [customising.md](customising.md).
