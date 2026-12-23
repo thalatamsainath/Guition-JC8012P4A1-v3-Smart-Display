@@ -2,6 +2,7 @@
 # Display: 10.1" 800x1280 IPS MIPI-DSI (JD9365), rotated 90 deg -> 1280x800 landscape
 # Touch:   GSL3680 capacitive touch over shared I2C (SDA GPIO7, SCL GPIO8)
 # Audio:   ES8311 codec (I2C 0x18) + NS4150B speaker amp (enable GPIO20) — configured in audio_voice_assist.yaml
+# RTC:     Epson RX8025T (I2C 0x32, CR1220 coin-cell backup)
 
 esp32:
   board: esp32-p4_r3
@@ -137,6 +138,16 @@ i2c:
   scl: GPIO8
   scan: true
   frequency: 400kHz
+
+# Onboard Epson RX8025T real-time clock (CR1220 coin-cell backup) on I2C 0x32.
+# Read once at boot for instant offline time; written back whenever Home Assistant syncs time.
+time:
+  - platform: rx8025t
+    id: rtc_time
+    i2c_id: bus_a
+    address: 0x32
+    timezone: "Europe/London"
+    update_interval: never
 
 # Onboard 2 MP OV02C10 MIPI-CSI camera sensor (registers itself into esp_cam_sensor + P4 rev3 IPA tuning).
 ov02c10:

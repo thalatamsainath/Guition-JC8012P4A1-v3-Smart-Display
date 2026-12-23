@@ -5,7 +5,7 @@ substitutions:
   device_name: "guition-homelab-hub"
   friendly_name: "Guition Homelab Hub"
   # Shared with the companion add-on; set with tools/version.sh (VERSION at the repo root).
-  app_version: "1.1.1"
+  app_version: "1.1.2-beta1"
 
   # --- Home page entities (tools/ui/gen_home.py builds the page around these) ---
   # Rooms list (temp_1 also drives the top bar and the Nightstand). rad_N = that room's radiator (flame while heating).
@@ -207,6 +207,8 @@ esphome:
             async_image::init();
             async_http::init();
             id(panel_last_touch_ms) = millis();
+        - rx8025t.read_time: rtc_time
+        - script.execute: update_clock_labels
         - script.execute:
             id: panel_wake_backlight
             pct: !lambda 'return id(panel_brightness);'
@@ -347,19 +349,13 @@ time:
   - platform: homeassistant
     id: ha_time
     timezone: "Europe/London"
+    on_time_sync:
+      - rx8025t.write_time: rtc_time
+      - script.execute: update_clock_labels
     on_time:
       - seconds: 0
         then:
-          - lambda: |-
-              using panel_label::set_text;
-              auto now = id(ha_time).now();
-              const auto time = now.strftime("%H:%M");
-              const auto date = now.strftime("%A, %d %B");
-              const char *greeting = now.hour < 5 ? "Rest well" : now.hour < 12 ? "Good morning"
-                                   : now.hour < 18 ? "Good afternoon" : "Good evening";
-              for (auto *label : {id(topbar_clock), id(today_clock)}) set_text(label, time);
-              set_text(id(today_date), date);
-              set_text(id(today_greeting), greeting);
+          - script.execute: update_clock_labels
 
 # All companion HTTP JSON & image fetches run off-loop on Core 0 (async_http.h / async_image.h).
 json:
@@ -472,6 +468,20 @@ script:
           w(0xe0, 0x00, 10);
           ESP_LOGI("touch", "GSL init done (%u firmware blocks)", (unsigned) blocks);
       - logger.log: {format: "Touch controller re-initialised", level: INFO}
+
+  - id: update_clock_labels
+    then:
+      - lambda: |-
+          using panel_label::set_text;
+          auto now = id(ha_time).now();
+          if (!now.is_valid()) return;
+          const auto time = now.strftime("%H:%M");
+          const auto date = now.strftime("%A, %d %B");
+          const char *greeting = now.hour < 5 ? "Rest well" : now.hour < 12 ? "Good morning"
+                               : now.hour < 18 ? "Good afternoon" : "Good evening";
+          for (auto *label : {id(topbar_clock), id(today_clock)}) set_text(label, time);
+          set_text(id(today_date), date);
+          set_text(id(today_greeting), greeting);
 
   - id: nav_go_to_page
     parameters:
