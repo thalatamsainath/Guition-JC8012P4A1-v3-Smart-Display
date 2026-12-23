@@ -368,6 +368,15 @@ obj:
                           widgets:
                             - label: { text: "Start", text_font: font_sm, align: CENTER }
 
+                - label:
+                    id: timer_notice
+                    text: ""
+                    text_font: font_caption
+                    text_color: ${ui_error}
+                    width: 100%
+                    text_align: CENTER
+                    hidden: true
+
                 # Active timers list / empty state
                 - obj:
                     width: 100%

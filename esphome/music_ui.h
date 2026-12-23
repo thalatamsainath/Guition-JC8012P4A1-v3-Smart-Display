@@ -436,6 +436,7 @@ inline void poll_soon(uint32_t ms = 600) {
   if (static_cast<int32_t>(s.next_poll - at) > 0) s.next_poll = at;
 }
 
+inline void load_more();
 inline void reload();
 
 inline void on_now(int status, const std::string &body) {
@@ -475,7 +476,7 @@ inline void on_now(int status, const std::string &body) {
   if (n.title != old.title) s.seeking = false;
   s.now = std::move(n);
   render();
-  // First load only: once a browse has failed, tick() retries it on the backoff (next_browse_retry != 0).
+  // First load only: tick() retries any failed browse on the backoff (next_browse_retry != 0).
   if (!s.loaded && !s.loading && s.next_browse_retry == 0) reload();
 }
 
@@ -485,9 +486,11 @@ inline void tick() {
   if (!s.installed) return;
   render_progress();
   if (static_cast<int32_t>(esphome::millis() - s.next_poll) >= 0) poll_now();
-  if (!s.loaded && !s.loading && s.next_browse_retry != 0 &&
+  // A failed folder starts again from the top; a failed "load more" keeps its rows and asks for the next page.
+  if (!s.loading && s.next_browse_retry != 0 &&
       static_cast<int32_t>(esphome::millis() - s.next_browse_retry) >= 0) {
-    reload();
+    if (s.rows.empty()) reload();
+    else load_more();
   }
 }
 
@@ -653,7 +656,9 @@ inline void row_clicked(lv_event_t *e) {
 
 inline void list_scrolled(lv_event_t * /*e*/) {
   auto &s = detail::st();
-  if (!s.loading && static_cast<int>(s.rows.size()) < s.total && lv_obj_get_scroll_bottom(s.w.list) < LOAD_MORE_PX) {
+  // After a failure tick() asks again on the backoff, not every scroll event.
+  if (!s.loading && s.next_browse_retry == 0 && static_cast<int>(s.rows.size()) < s.total &&
+      lv_obj_get_scroll_bottom(s.w.list) < LOAD_MORE_PX) {
     load_more();
   }
 }
@@ -833,7 +838,7 @@ inline void on_network_ready() {
   auto &s = detail::st();
   s.art_fail_pic.clear();
   s.art_fail_ms = 0;
-  s.next_browse_retry = 0;
+  if (s.next_browse_retry != 0) s.next_browse_retry = esphome::millis() | 1U;  // retry on the next tick
   if (!s.installed || !s.cb.visible || !s.cb.visible()) return;
   if (!s.loaded && !s.loading) reload();
   if (s.w.spk_scrim != nullptr && !lv_obj_is_hidden(s.w.spk_scrim) && s.players.empty()) {

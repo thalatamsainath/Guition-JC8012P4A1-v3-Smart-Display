@@ -1185,6 +1185,15 @@ inline void worker_task(void *) {
             struct timeval snd_tv{};
             snd_tv.tv_usec = 300000;  // 300 ms send timeout so dead clients drop quickly
             setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &snd_tv, sizeof(snd_tv));
+            // A UDP viewer that vanishes (power or network loss) never fails a send. Probe the RTSP connection
+            // so it errors out about 30 s later and the camera can stop; a live but quiet viewer still answers.
+            const int keepalive = 1, idle_s = 15, interval_s = 5, probes = 3;
+            if (setsockopt(cfd, SOL_SOCKET, SO_KEEPALIVE, &keepalive, sizeof(keepalive)) != 0 ||
+                setsockopt(cfd, IPPROTO_TCP, TCP_KEEPIDLE, &idle_s, sizeof(idle_s)) != 0 ||
+                setsockopt(cfd, IPPROTO_TCP, TCP_KEEPINTVL, &interval_s, sizeof(interval_s)) != 0 ||
+                setsockopt(cfd, IPPROTO_TCP, TCP_KEEPCNT, &probes, sizeof(probes)) != 0) {
+              ESP_LOGW(TAG, "RTSP keepalive not set (errno %d)", errno);
+            }
             auto &c = s.clients[slot];
             c = Client{};
             c.fd = cfd;

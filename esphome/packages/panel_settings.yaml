@@ -261,6 +261,7 @@ globals:
 interval:
   - interval: 1s
     then:
+      # Display and Appearance have no live readings: panel_prefs_changed redraws them when something changes.
       - if:
           condition:
             lambda: 'return id(settings_open) && id(settings_section) >= 2;'
@@ -624,7 +625,7 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(settings_open) && id(settings_section) >= 2;'
+            lambda: 'return id(settings_open);'
           then:
             - script.execute: settings_refresh
 
@@ -683,7 +684,7 @@ script:
           volume: !lambda 'return std::max(0, std::min(100, pct)) / 100.0f;'
 
   # Sync the visible section of the dialog with the current state (runs on open, on section change, on any
-  # preference change, and every second while open). Only touches widgets of the section on screen.
+  # preference change, and every second while a section with live readings is open). Only touches widgets of the section on screen.
   - id: settings_refresh
     then:
       - lambda: |-

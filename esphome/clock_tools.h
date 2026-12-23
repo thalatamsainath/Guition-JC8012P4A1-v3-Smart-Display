@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "esphome/core/hal.h"
+#include "esphome/core/log.h"
 #include "lvgl.h"
 #include "panel_label.h"
 #include "theme_palette.h"
@@ -55,6 +56,7 @@ struct Ui {
   lv_obj_t *timer_custom_lbl{nullptr};
   lv_obj_t *timer_list{nullptr};
   lv_obj_t *timer_empty{nullptr};
+  lv_obj_t *timer_notice{nullptr};
 
   lv_obj_t *sw_time_lbl{nullptr};
   lv_obj_t *sw_lap_cur_lbl{nullptr};
@@ -98,6 +100,7 @@ constexpr size_t MAX_VOICE_TIMERS = 6;
 constexpr size_t MAX_LAPS = 20;
 constexpr uint32_t CHIME_PERIOD_MS = 2800;
 constexpr uint32_t RING_AUTO_STOP_MS = 60000;
+constexpr uint32_t NOTICE_MS = 5000;
 
 struct TimerRowWidgets {
   uint32_t uid{0};
@@ -140,6 +143,8 @@ struct State {
 
   uint32_t last_ui_tick_ms{0};
   uint32_t last_pill_sec{UINT32_MAX};
+  uint32_t notice_ms{0};
+  bool notice_shown{false};
   bool dirty_timers_list{false};
 };
 
@@ -584,6 +589,23 @@ inline void rebuild_laps_ui() {
   }
 }
 
+// Short message under the custom timer row; tick() hides it after NOTICE_MS.
+inline void show_notice(const std::string &text) {
+  auto &s = st();
+  if (!s.ready) return;
+  panel_label::set_text(s.ui.timer_notice, text);
+  hide_set(s.ui.timer_notice, false);
+  s.notice_ms = millis();
+  s.notice_shown = true;
+}
+
+inline void hide_notice() {
+  auto &s = st();
+  if (!s.notice_shown) return;
+  hide_set(s.ui.timer_notice, true);
+  s.notice_shown = false;
+}
+
 inline void sync_custom_label() {
   auto &s = st();
   if (!s.ready) return;
@@ -647,6 +669,7 @@ inline void set_tab(int tab) {
 inline void set_overlay_open(bool open) {
   auto &s = detail::st();
   if (!s.ready) return;
+  if (!open) detail::hide_notice();
   if (open) {
     detail::update_ring_banner();
     detail::sync_custom_label();
@@ -691,12 +714,21 @@ inline void dismiss_ring() {
   detail::notify_state_changed();
 }
 
-inline void start_local_timer(uint32_t seconds, const std::string &name = "", bool overlay_open = false) {
+// Refuses a new timer once MAX_LOCAL_TIMERS exist (never drops a running one). A snooze is always kept: it
+// replaces a timer that has just rung.
+inline void start_local_timer(uint32_t seconds, const std::string &name = "", bool overlay_open = false,
+                              bool snooze = false) {
   auto &s = detail::st();
   const uint32_t dur = std::clamp<uint32_t>(seconds, 1U, 86400U);
-  if (s.local_timers.size() >= detail::MAX_LOCAL_TIMERS) {
-    s.local_timers.erase(s.local_timers.begin());
+  if (!snooze && s.local_timers.size() >= detail::MAX_LOCAL_TIMERS) {
+    ESP_LOGW("clock_tools", "Timer not started: %u timers already exist", (unsigned) s.local_timers.size());
+    if (overlay_open) {
+      detail::show_notice("You already have " + std::to_string(s.local_timers.size()) +
+                          " timers. Delete one to start another.");
+    }
+    return;
   }
+  detail::hide_notice();
   TimerEntry entry;
   entry.uid = s.next_uid++;
   entry.name = name.empty() ? detail::auto_timer_name(dur) : name;
@@ -718,7 +750,7 @@ inline void snooze_ring(uint32_t extra_s = 60, bool overlay_open = true) {
   auto &s = detail::st();
   std::string label = s.ring_name;
   dismiss_ring();
-  start_local_timer(extra_s, label.empty() ? "Snoozed timer" : label, overlay_open);
+  start_local_timer(extra_s, label.empty() ? "Snoozed timer" : label, overlay_open, true);
 }
 
 inline void custom_step(int delta_s) {
@@ -905,6 +937,7 @@ inline void tick(bool overlay_open, bool voice_busy) {
   if (!has_activity() && !overlay_open) return;
   auto &s = detail::st();
   const uint32_t now_ms = millis();
+  if (s.notice_shown && now_ms - s.notice_ms >= detail::NOTICE_MS) detail::hide_notice();
 
   // 1. Advance local timers on 1 s ticks
   bool local_changed = false;

@@ -174,7 +174,7 @@ esphome:
                 {id(timer_btn), id(topbar_timer_icon), id(timer_live_pill), id(timer_live_icon), id(timer_live_lbl),
                  id(timer_tab_btn_0), id(timer_tab_btn_1), id(timer_tab_view), id(sw_tab_view),
                  id(timer_ring_card), id(timer_ring_title), id(timer_ring_time), id(timer_custom_lbl),
-                 id(timer_list), id(timer_empty),
+                 id(timer_list), id(timer_empty), id(timer_notice),
                  id(sw_time_lbl), id(sw_lap_cur_lbl), id(sw_toggle_btn), id(sw_toggle_icon), id(sw_toggle_lbl),
                  id(sw_lap_btn), id(sw_reset_btn), id(sw_lap_list), id(sw_lap_empty)},
                 {id(font_caption)->get_lv_font(), id(font_sm)->get_lv_font(), id(font_md)->get_lv_font(),
