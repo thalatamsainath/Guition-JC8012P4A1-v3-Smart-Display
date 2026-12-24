@@ -79,6 +79,7 @@ Scrypted cameras ────────────────┘          �
 | Display | 10.1" 800×1280 MIPI-DSI, run in landscape (rotated 90° in firmware) |
 | Touch | GSL3670 |
 | Audio | ES8311 codec, onboard mic and speaker |
+| Clock | Epson RX8025T with a CR1220 coin cell, so the time is right at boot before Wi-Fi is up |
 | Power | USB-C, **5 V / 2 A or better** (weak supplies cause brown-outs) |
 
 This config targets the v3 board (ESP32-P4 rev 3.x). Earlier revisions are untested.

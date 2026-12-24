@@ -52,7 +52,8 @@ panel uses:
 An entity that doesn't exist just shows as unavailable, so you can start with a few and fill in the rest later.
 To change the *number* of rooms or tiles, or their labels and icons, see [customising.md](customising.md).
 
-The clock's time zone is set under `time:` (`Europe/London`). Change it to yours.
+The time zone (`Europe/London`) is set in two places: under `time:` in `guition-hub.yaml`, and under `time:` for the
+onboard clock chip in `packages/hardware_jc8012p4a1_v3.yaml`. Change both to yours.
 
 ## 4. First flash over USB
 
