@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Written by tools/version.sh from VERSION; do not edit by hand.
-__version__ = "1.1.2-beta1"
+__version__ = "1.1.2"
