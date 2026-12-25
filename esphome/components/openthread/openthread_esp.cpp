@@ -53,6 +53,20 @@ ESPHOME_LOG_TAG(TAG, "openthread");
 
 namespace esphome::openthread {
 
+#ifdef USE_OPENTHREAD_BORDER_ROUTER
+// Runs in the lwIP task. The prebuilt border router hooks the backbone netif's status callback and asserts (with no
+// text) when it cannot post to the OpenThread task queue. Its own deinit is never called (see teardown()), so the hook
+// would outlive the queue and panic as soon as Wi-Fi goes down during a restart. Nothing else uses this callback.
+static esp_err_t unhook_backbone_status_callback(void * /*arg*/) {
+  esp_netif_t *sta = wifi::global_wifi_component->get_esp_netif_sta();
+  auto *netif = sta != nullptr ? static_cast<struct netif *>(esp_netif_get_netif_impl(sta)) : nullptr;
+  if (netif != nullptr) {
+    netif_set_status_callback(netif, nullptr);
+  }
+  return ESP_OK;
+}
+#endif
+
 void OpenThreadComponent::setup() {
 #ifdef USE_OPENTHREAD_BORDER_ROUTER
   esp_netif_t *backbone_netif = wifi::global_wifi_component->get_esp_netif_sta();
@@ -324,6 +338,13 @@ void OpenThreadComponent::ot_main_() {
       this->mark_task_failed_(LOG_STR("Main loop failed"));
     }
   }
+
+#ifdef USE_OPENTHREAD_BORDER_ROUTER
+  // Before the task queue goes away, and without the OpenThread lock: this waits for the lwIP task
+  if (const esp_err_t err = esp_netif_tcpip_exec(unhook_backbone_status_callback, nullptr); err != ESP_OK) {
+    ESP_LOGW(TAG, "Backbone status callback not removed: %s", esp_err_to_name(err));
+  }
+#endif
 
   // Clean up. Taking the lock once more lets every guard finish; the stack is stopped and the
   // lock withdrawn while it is held.
