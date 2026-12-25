@@ -14,8 +14,8 @@
 // (docs/upstream/ppa-rotation-hang/ISSUE.md). Here PPA jobs are:
 //   - submitted non-blocking and waited for with a 25 ms timeout. A timeout turns the PPA off until it is
 //     re-armed (the "PPA Rotation" switch, or a reboot) and every band falls back to path 2;
-//   - kept away from geometries suspected to stall ESP-IDF 5.5.6's SRM engine: band x offset / width not a
-//     multiple of 4 pixels, and the exact 96-pixel RGB565 tail case at ppa_srm.c:176 (`<` vs `<=`).
+//   - kept away from geometries that can stall the SRM engine under ESP-IDF 5.5.6: band x offset / width not a
+//     multiple of 4 pixels, and a small last unit in the rotated block (see ppa_geometry_safe()).
 // The CPU fallback never touches DMA2D, so a PPA job stuck in the shared 2D-DMA engine can't block it.
 //
 // ESPHome internals (protected members) are reached with the explicit-instantiation access idiom, no patches.
@@ -175,22 +175,44 @@ inline void rotate90_tiled(const uint16_t *__restrict src, uint16_t *__restrict 
   }
 }
 
-// False for band geometries suspected to stall ESP-IDF 5.5.6's PPA SRM engine, or too small to be worth it.
-inline bool ppa_geometry_safe(int32_t width, int32_t height, int32_t out_w) {
-  if (width < 64 || height < 16 || (width * height) < 4096) {
-    return false;
+// PPA SRM macro block height in rows. Rev 3 silicon resets to 32 and nothing in ESP-IDF 5.5.6 changes it; older is 16.
+#ifdef CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+constexpr int32_t PPA_MB_ROWS = 16;
+#else
+constexpr int32_t PPA_MB_ROWS = 32;
+#endif
+constexpr int32_t PPA_UNIT_COLS = 64;           // transaction unit width for RGB565
+constexpr int32_t PPA_DRIVER_TAIL_PIXELS = 96;  // 2D-DMA FIFO, 1536 bits: the driver's workaround covers tails below it
+constexpr int32_t PPA_STALL_TAIL_PIXELS = 112;  // 1792 bits: tails up to here have been reported to stall
+
+// Pixels in the last transaction unit of a cols x rows block, or 0 when the block is a single unit (which can't stall).
+constexpr int32_t ppa_tail_pixels(int32_t cols, int32_t rows) {
+  if (cols <= PPA_UNIT_COLS && rows <= PPA_MB_ROWS) {
+    return 0;
   }
-  if ((out_w & 3) != 0) {
-    return false;
-  }
-  // Exact 1536-bit (96-pixel) RGB565 tail: ppa_srm.c:176 compares with `<`, leaving bypass_mb_order unset.
-  const int32_t w_left = (width % 64 == 0) ? 64 : (width % 64);
-  const int32_t h_left = (height % 16 == 0) ? 16 : (height % 16);
-  if (((width > 64) || (height > 16)) && (w_left * h_left <= 96)) {
-    return false;
-  }
-  return true;
+  const int32_t cols_left = cols % PPA_UNIT_COLS == 0 ? PPA_UNIT_COLS : cols % PPA_UNIT_COLS;
+  const int32_t rows_left = rows % PPA_MB_ROWS == 0 ? PPA_MB_ROWS : rows % PPA_MB_ROWS;
+  return cols_left * rows_left;
 }
+
+// False for band geometries that can stall the PPA SRM engine, or too small to be worth it.
+// The engine never signals completion when the last unit of the *rotated* block is too small (Espressif DIG-734).
+// ESP-IDF 5.5.6 works around it by bypassing the macro block order, but decides from the unrotated block, so at
+// 90/270 degrees it misses real cases (esp-idf #19023, fixed on master).
+constexpr bool ppa_geometry_safe(int32_t width, int32_t height) {
+  // The output block's width (the band's height) must also be a multiple of 4 RGB565 pixels.
+  if (width < 64 || height < 16 || width * height < 4096 || (height & 3) != 0) {
+    return false;
+  }
+  const int32_t rotated_tail = ppa_tail_pixels(height, width);
+  if (rotated_tail == 0 || rotated_tail > PPA_STALL_TAIL_PIXELS) {
+    return true;
+  }
+  const int32_t driver_tail = ppa_tail_pixels(width, height);
+  return driver_tail != 0 && driver_tail < PPA_DRIVER_TAIL_PIXELS;  // the driver sets the bypass by itself
+}
+static_assert(ppa_geometry_safe(1280, 96), "full-width bands must stay on the PPA");
+static_assert(!ppa_geometry_safe(100, 68), "a 4x4 rotated tail stalls the PPA");
 
 // Rotated band destination (x1, y1, height x width pixels) lies inside the active render target.
 inline bool fits_framebuffer(const RuntimeState &st, int32_t width, int32_t height, int32_t x1, int32_t y1) {
@@ -213,8 +235,8 @@ inline bool rotate90_ppa_zero_copy(RuntimeState &st, const uint16_t *src, int32_
   if (!ppa_usable(st) || !fits_framebuffer(st, width, height, x1, y1)) {
     return false;
   }
-  // Output block x offset and width (the band's height) must be multiples of 4 RGB565 pixels.
-  if ((x1 & 3) != 0 || (height & 3) != 0 || !ppa_geometry_safe(width, height, height)) {
+  // The output block's x offset must be a multiple of 4 RGB565 pixels.
+  if ((x1 & 3) != 0 || !ppa_geometry_safe(width, height)) {
     return false;
   }
 
