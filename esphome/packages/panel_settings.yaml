@@ -207,6 +207,10 @@ globals:
     type: int
     restore_value: true
     initial_value: '80'
+  # False until the saved brightness has been applied at boot (see on_boot in hardware_jc8012p4a1_v3.yaml).
+  - id: panel_brightness_ready
+    type: bool
+    initial_value: 'false'
   # Settings dialog section shown (0 Display, 1 Appearance, 2 Sound & voice, 3 System, 4 Advanced, 5 Network, 6 Thread).
   - id: settings_section
     type: int

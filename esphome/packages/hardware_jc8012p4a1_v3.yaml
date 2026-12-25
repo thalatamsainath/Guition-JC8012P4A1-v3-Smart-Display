@@ -170,6 +170,19 @@ output:
     # Ultrasonic PWM (25 kHz, 11-bit resolution on P4): 5 kHz sits in peak hearing range and makes the backlight inductor whine.
     frequency: 25000Hz
 
+# The light component always starts at 100%. Right after its setup (priority 799), and before the backlight is first
+# driven, switch it to the saved brightness; until then on_state must not save that 100% over it.
+esphome:
+  on_boot:
+    - priority: 798
+      then:
+        - lambda: |-
+            id(panel_brightness_ready) = true;
+            auto call = id(display_backlight).turn_on();
+            call.set_brightness(std::max(10, std::min(100, id(panel_brightness))) / 100.0f);
+            call.set_transition_length(0);
+            call.perform();
+
 light:
   - platform: monochromatic
     id: display_backlight
@@ -179,7 +192,7 @@ light:
     default_transition_length: 250ms
     on_state:
       - lambda: |-
-          if (!id(display_backlight).remote_values.is_on() || id(panel_dimmed) ||
+          if (!id(panel_brightness_ready) || !id(display_backlight).remote_values.is_on() || id(panel_dimmed) ||
               id(panel_bright_dragging) || id(panel_wake_backlight).is_running()) {
             return;
           }
